@@ -151,8 +151,8 @@ final class PawCheckViewModel {
 struct PawCheckView: View {
     @State private var viewModel: PawCheckViewModel
 
-    init(pet: Pet, wellness: any PetWellnessRepository) {
-        _viewModel = State(initialValue: PawCheckViewModel(pet: pet, wellness: wellness))
+    init(pet: Pet, wellness: any PetWellnessRepository, focusDate: Date? = nil) {
+        _viewModel = State(initialValue: PawCheckViewModel(pet: pet, wellness: wellness, now: focusDate ?? .now))
     }
 
     var body: some View {
@@ -388,9 +388,11 @@ final class WeightTrackerViewModel {
 
 struct WeightTrackerView: View {
     @State private var viewModel: WeightTrackerViewModel
+    private var focusEntryID: UUID?
 
-    init(pet: Pet, wellness: any PetWellnessRepository, profileWeight: String) {
+    init(pet: Pet, wellness: any PetWellnessRepository, profileWeight: String, focusEntryID: UUID? = nil) {
         _viewModel = State(initialValue: WeightTrackerViewModel(pet: pet, wellness: wellness, profileWeight: profileWeight))
+        self.focusEntryID = focusEntryID
     }
 
     var body: some View {
@@ -475,6 +477,11 @@ struct WeightTrackerView: View {
         }
         .navigationTitle("Weight")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await viewModel.load() }
+        .task {
+            await viewModel.load()
+            if let focusEntryID, let entry = viewModel.entries.first(where: { $0.id == focusEntryID }) {
+                viewModel.beginEdit(entry)
+            }
+        }
     }
 }

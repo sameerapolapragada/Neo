@@ -9,6 +9,11 @@ enum NeoColor {
     static let black = Color(hex: 0x171717)
     static let subtleBeige = Color(hex: 0xEFE3D8)
     static let destructive = Color(hex: 0x8C3A32)
+    static let homeBackground = Color(hex: 0xF6F2EB)
+    static let caramel = Color(hex: 0xB18D73)
+    static let sage = Color(hex: 0xDCE5D8)
+    static let peach = Color(hex: 0xF5E5D7)
+    static let homeBorder = Color(hex: 0xE9DED3)
 
     static func hex(_ value: UInt) -> Color {
         Color(hex: value)

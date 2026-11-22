@@ -4,6 +4,9 @@ enum MomentRoute: Hashable {
     case create(petId: UUID, ownerId: UUID)
     case prompted(petId: UUID, ownerId: UUID, prefill: MomentDraftPrefill)
     case detail(momentId: UUID, petId: UUID, ownerId: UUID)
+    case collection(MomentBrowse)
+    case tags
+    case addPet
 }
 
 struct PetMomentsView: View {
@@ -12,9 +15,14 @@ struct PetMomentsView: View {
     var editing: ProfileEditingDependencies
     var board: MomentBoard
     var littleMomentReveal: Int = 0
+    var tabSelection: Binding<NeoSection>? = nil
     @State private var path = NavigationPath()
     @State private var littleMoments = LittleMomentPresenter()
     @State private var consumedLittleMomentReveal = 0
+    @State private var editingMoment: PetMoment?
+    @State private var pendingDelete: PetMoment?
+    @State private var shareImage: UIImage?
+    @State private var actionError: String?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -32,19 +40,14 @@ struct PetMomentsView: View {
                             onDismiss: { littleMoments.dismissForToday() },
                             onReturn: { littleMoments.returnToScheduled() }
                         )
-                        .padding(.horizontal, NeoSpacing.screenMargin)
                     }
-                    MomentCategoryFilterBar(selection: viewModel.filter) { filter in
-                        Task { await viewModel.apply(filter, pet: library.activePet) }
-                    }
-                    MomentTagFilterBar(selection: viewModel.tagFilter) { tag in
-                        Task { await viewModel.apply(tag: tag, pet: library.activePet) }
-                    }
-                    feedContent
+                    hubContent
                 }
+                .padding(.horizontal, NeoSpacing.screenMargin)
                 .padding(.vertical, NeoSpacing.lg)
             }
-            .background(NeoColor.cream.ignoresSafeArea())
+            .background(NeoColor.homeBackground.ignoresSafeArea())
+            .neoTabBar(tabSelection)
             .navigationDestination(for: MomentRoute.self) { route in
                 destination(route)
             }
@@ -58,6 +61,37 @@ struct PetMomentsView: View {
                 guard token > consumedLittleMomentReveal, let pet = library.activePet else { return }
                 consumedLittleMomentReveal = token
                 littleMoments.refresh(ownerId: pet.ownerId, petId: pet.id, forceFeatured: true)
+            }
+            .sheet(item: $editingMoment) { moment in
+                NavigationStack {
+                    CreatePetMomentView(
+                        ownerId: moment.ownerId,
+                        petId: moment.petId,
+                        editing: editing,
+                        moment: moment,
+                        board: board
+                    )
+                }
+            }
+            .confirmationDialog(
+                "Delete this memory?",
+                isPresented: Binding(
+                    get: { pendingDelete != nil },
+                    set: { if !$0 { pendingDelete = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("Delete Memory", role: .destructive) {
+                    Task { await deletePending() }
+                }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: {
+                Text("This removes the memory and its photos from your scrapbook.")
+            }
+            .sheet(isPresented: Binding(get: { shareImage != nil }, set: { if !$0 { shareImage = nil } })) {
+                if let shareImage {
+                    MomentShareSheet(image: shareImage)
+                }
             }
         }
         .task(id: library.activePet?.id) {
@@ -78,11 +112,11 @@ struct PetMomentsView: View {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)
                     .font(NeoFont.displayName)
-                    .foregroundStyle(NeoColor.black)
+                    .foregroundStyle(NeoColor.espresso)
                     .fixedSize(horizontal: false, vertical: true)
-                Text("Our journey, one memory at a time.")
+                Text("Capture and cherish life's special moments.")
                     .font(NeoFont.callout)
-                    .foregroundStyle(NeoColor.warmBrown)
+                    .foregroundStyle(NeoColor.espresso)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -91,35 +125,30 @@ struct PetMomentsView: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(NeoColor.white)
-                        .frame(width: 36, height: 36)
+                        .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
                         .background(NeoColor.espresso)
                         .clipShape(Circle())
-                        .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
                 }
                 .accessibilityLabel("Add moment")
                 .accessibilityIdentifier("addMoment")
             }
         }
-        .padding(.horizontal, NeoSpacing.screenMargin)
     }
 
     @ViewBuilder
-    private var feedContent: some View {
+    private var hubContent: some View {
         switch viewModel.presentation(for: library.activePet) {
         case .noPet:
-            EmptyStateView(
-                title: "No moments yet",
-                message: "Create a pet profile before saving a moment.",
-                systemImage: "photo"
-            )
-            .padding(.horizontal, NeoSpacing.screenMargin)
-        case .loading:
-            VStack(spacing: NeoSpacing.md) {
-                MomentCardSkeleton()
-                MomentCardSkeleton()
+            MomentsEmptyState(
+                title: "Let's start your pet's story.",
+                message: "Create a profile, then the memories you save will live here.",
+                actionTitle: "Add Pet"
+            ) {
+                path.append(MomentRoute.addPet)
             }
-            .padding(.horizontal, NeoSpacing.screenMargin)
-            .accessibilityLabel("Loading moments")
+        case .loading:
+            MomentCardSkeleton()
+                .accessibilityLabel("Loading moments")
         case .failed:
             VStack(spacing: NeoSpacing.md) {
                 EmptyStateView(
@@ -131,98 +160,127 @@ struct PetMomentsView: View {
                     Task { await viewModel.load(pet: library.activePet) }
                 }
                 .buttonStyle(NeoPrimaryButtonStyle())
-                .accessibilityLabel("Retry loading moments")
             }
-            .padding(.horizontal, NeoSpacing.screenMargin)
-        case .empty:
-            emptyMoments
-        case .filteredEmpty:
-            EmptyStateView(
-                title: "Nothing in \(viewModel.filter.rawValue) yet",
-                message: "Try another category, or keep this one for the next day you want to remember.",
-                systemImage: "photo.on.rectangle.angled"
-            )
-            .padding(.horizontal, NeoSpacing.screenMargin)
-        case .loaded:
-            LazyVStack(spacing: NeoSpacing.lg) {
-                if let loadError = viewModel.loadError {
-                    InlineErrorText(message: loadError)
-                        .padding(.horizontal, NeoSpacing.screenMargin)
-                    Button("Retry") {
-                        Task { await viewModel.load(pet: library.activePet) }
-                    }
-                    .buttonStyle(NeoSecondaryButtonStyle())
-                    .padding(.horizontal, NeoSpacing.screenMargin)
-                }
-                if let favoriteError = viewModel.favoriteError {
-                    InlineErrorText(message: favoriteError)
-                        .padding(.horizontal, NeoSpacing.screenMargin)
-                }
-                ForEach(viewModel.moments) { moment in
-                    momentLink(moment)
-                        .onAppear {
-                            guard moment.id == viewModel.moments.last?.id else { return }
-                            Task { await viewModel.loadMore() }
-                        }
-                }
-                if viewModel.isLoadingMore {
-                    ProgressView("Loading more")
-                        .frame(maxWidth: .infinity)
-                        .padding(.bottom, NeoSpacing.md)
+        case .empty, .filteredEmpty, .loaded:
+            tagsSection
+            MomentSuggestionsSection { suggestion in
+                guard let pet = library.activePet else { return }
+                path.append(MomentRoute.prompted(petId: pet.id, ownerId: pet.ownerId, prefill: suggestion.prefill))
+            }
+            latestSection
+        }
+    }
+
+    private var tagsSection: some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+            HStack {
+                Text("Tags")
+                    .font(NeoFont.sectionTitle)
+                    .foregroundStyle(NeoColor.espresso)
+                Spacer()
+                Button("See All") { path.append(MomentRoute.tags) }
+                    .font(NeoFont.callout.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                    .accessibilityLabel("See all tags")
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: NeoSpacing.sm) {
+                    MomentTagChip(title: "Daily", symbol: "sun.max") { openBrowse(MomentBrowse(category: .daily, tag: nil, favoritesOnly: false, title: "Daily")) }
+                    MomentTagChip(title: "Adventure", symbol: "map") { openBrowse(MomentBrowse(category: .adventure, tag: nil, favoritesOnly: false, title: "Adventure")) }
+                    MomentTagChip(title: "Milestone", symbol: "star") { openBrowse(MomentBrowse(category: .milestone, tag: nil, favoritesOnly: false, title: "Milestone")) }
+                    MomentTagChip(title: "Favorite", symbol: "heart") { openBrowse(MomentBrowse(category: nil, tag: nil, favoritesOnly: true, title: "Favorite")) }
                 }
             }
         }
     }
 
-    private var emptyMoments: some View {
-        VStack(spacing: NeoSpacing.md) {
-            EmptyStateView(
-                title: "No moments yet",
-                message: "The first one can be small: a walk, a nap, the way they looked at you.",
-                systemImage: "photo.on.rectangle.angled"
-            )
-            if let pet = library.activePet {
-                NavigationLink(value: MomentRoute.create(petId: pet.id, ownerId: pet.ownerId)) {
-                    Text("Add First Moment")
+    private var latestSection: some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+            HStack {
+                Text("Latest Moment")
+                    .font(NeoFont.sectionTitle)
+                    .foregroundStyle(NeoColor.espresso)
+                Spacer()
+                Button("See All") {
+                    openBrowse(MomentBrowse(category: nil, tag: nil, favoritesOnly: false, title: "All Moments"))
                 }
-                .buttonStyle(NeoPrimaryButtonStyle())
+                .font(NeoFont.callout.weight(.semibold))
+                .foregroundStyle(NeoColor.espresso)
+                .accessibilityLabel("See all moments")
+            }
+            if let actionError {
+                InlineErrorText(message: actionError)
+            }
+            if let favoriteError = viewModel.favoriteError {
+                InlineErrorText(message: favoriteError)
+            }
+            if let moment = viewModel.latestAdded {
+                LatestMomentCard(
+                    moment: moment,
+                    imageURL: viewModel.coverURL(for: moment.id),
+                    onOpen: {
+                        path.append(MomentRoute.detail(momentId: moment.id, petId: moment.petId, ownerId: moment.ownerId))
+                    },
+                    onToggleFavorite: { Task { await viewModel.toggleFavorite(moment) } },
+                    onEdit: { editingMoment = moment },
+                    onShare: { Task { await share(moment) } },
+                    onDelete: { pendingDelete = moment }
+                )
+            } else {
+                MomentsEmptyState(
+                    title: "Your first memory is waiting.",
+                    message: "Capture a little moment you'll want to remember.",
+                    actionTitle: "Add Your First Moment"
+                ) {
+                    guard let pet = library.activePet else { return }
+                    path.append(MomentRoute.create(petId: pet.id, ownerId: pet.ownerId))
+                }
                 .accessibilityIdentifier("addFirstMoment")
             }
         }
-        .padding(.horizontal, NeoSpacing.screenMargin)
     }
 
-    private func momentLink(_ moment: PetMoment) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            NavigationLink(value: MomentRoute.detail(momentId: moment.id, petId: moment.petId, ownerId: moment.ownerId)) {
-                MomentCardBody(moment: moment, imageURL: viewModel.coverURL(for: moment.id))
-            }
-            .buttonStyle(.plain)
-            HStack {
-                Text(moment.dateLabel())
-                    .font(NeoFont.caption)
-                    .foregroundStyle(NeoColor.warmBrown)
-                Spacer()
-                Button {
-                    Task { await viewModel.toggleFavorite(moment) }
-                } label: {
-                    Image(systemName: moment.isFavorite ? "heart.fill" : "heart")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(NeoColor.espresso)
-                        .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(moment.isFavorite ? "Unfavorite \(moment.title)" : "Favorite \(moment.title)")
-                .accessibilityIdentifier("favoriteMoment")
-            }
-            .padding(.horizontal, NeoSpacing.md)
-            .padding(.bottom, NeoSpacing.sm)
+    private func openBrowse(_ browse: MomentBrowse) {
+        guard library.activePet != nil else {
+            path.append(MomentRoute.addPet)
+            return
         }
-        .background(NeoColor.white)
-        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
-        .shadow(color: NeoColor.espresso.opacity(0.08), radius: 16, y: 8)
-        .padding(.horizontal, NeoSpacing.screenMargin)
-        .accessibilityElement(children: .contain)
+        path.append(MomentRoute.collection(browse))
+    }
+
+    private func share(_ moment: PetMoment) async {
+        var photo: UIImage?
+        if let url = viewModel.coverURL(for: moment.id),
+           let data = await TimelineThumbnailLoader.jpegThumbnail(from: url, maxPixel: FeedImageSizing.coverMaxPixel) {
+            photo = UIImage(data: data)
+        }
+        shareImage = MomentShareRendering.render(
+            petName: library.activePet?.name ?? "Your pet",
+            title: moment.title,
+            dateText: moment.dateLabel(),
+            caption: moment.caption,
+            photo: photo
+        )
+        if shareImage == nil {
+            actionError = "This moment couldn't be prepared for sharing."
+        }
+    }
+
+    private func deletePending() async {
+        guard let moment = pendingDelete else { return }
+        pendingDelete = nil
+        guard let deletion = editing.momentDeletion else {
+            actionError = "This moment couldn't be deleted."
+            return
+        }
+        do {
+            try await deletion.delete(momentId: moment.id, petId: moment.petId, ownerId: moment.ownerId)
+            board.noteDeleted(id: moment.id, petId: moment.petId, ownerId: moment.ownerId)
+            await viewModel.load(pet: library.activePet)
+            actionError = nil
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     private var title: String {
@@ -249,7 +307,148 @@ struct PetMomentsView: View {
                     systemImage: "photo"
                 )
             }
+        case .collection(let browse):
+            MomentsCollectionView(library: library, editing: editing, board: board, browse: browse)
+        case .tags:
+            MomentTagDirectoryView(petName: library.activePet?.name ?? "Your pet")
+        case .addPet:
+            EditPetProfileView(ownerId: library.ownerId, pet: nil, editing: editing, library: library)
         }
+    }
+}
+
+struct MomentsCollectionView: View {
+    var library: PetLibrary
+    var editing: ProfileEditingDependencies
+    var board: MomentBoard
+    var browse: MomentBrowse
+    @State private var viewModel: PetMomentsViewModel
+
+    init(library: PetLibrary, editing: ProfileEditingDependencies, board: MomentBoard, browse: MomentBrowse) {
+        self.library = library
+        self.editing = editing
+        self.board = board
+        self.browse = browse
+        _viewModel = State(
+            initialValue: PetMomentsViewModel(
+                repository: editing.moments,
+                media: editing.media,
+                board: board
+            )
+        )
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: NeoSpacing.lg) {
+                MomentCategoryFilterBar(selection: viewModel.filter) { filter in
+                    Task { await viewModel.apply(filter, pet: library.activePet) }
+                }
+                MomentTagFilterBar(selection: viewModel.tagFilter) { tag in
+                    Task { await viewModel.apply(tag: tag, pet: library.activePet) }
+                }
+                collectionContent
+            }
+            .padding(.vertical, NeoSpacing.lg)
+        }
+        .background(NeoColor.homeBackground.ignoresSafeArea())
+        .navigationTitle(browse.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .refreshable { await viewModel.load(pet: library.activePet) }
+        .onChange(of: board.changeToken) { _, _ in
+            Task { await viewModel.applyBoard() }
+        }
+        .task {
+            viewModel.configureBrowse(category: browse.category, tag: browse.tag, favoritesOnly: browse.favoritesOnly)
+            await viewModel.load(pet: library.activePet)
+        }
+    }
+
+    @ViewBuilder
+    private var collectionContent: some View {
+        switch viewModel.presentation(for: library.activePet) {
+        case .noPet:
+            EmptyStateView(
+                title: "Let's start your pet's story.",
+                message: "Create a profile before saving a moment.",
+                systemImage: "photo"
+            )
+            .padding(.horizontal, NeoSpacing.screenMargin)
+        case .loading:
+            MomentCardSkeleton()
+                .padding(.horizontal, NeoSpacing.screenMargin)
+        case .failed:
+            VStack(spacing: NeoSpacing.md) {
+                EmptyStateView(
+                    title: "Moments unavailable",
+                    message: viewModel.loadError ?? "We couldn't open this scrapbook.",
+                    systemImage: "wifi.exclamationmark"
+                )
+                Button("Retry") { Task { await viewModel.load(pet: library.activePet) } }
+                    .buttonStyle(NeoPrimaryButtonStyle())
+            }
+            .padding(.horizontal, NeoSpacing.screenMargin)
+        case .empty, .filteredEmpty:
+            VStack(spacing: NeoSpacing.md) {
+                EmptyStateView(
+                    title: "No moments found yet.",
+                    message: "Try another tag, or save a moment that belongs here.",
+                    systemImage: "photo.on.rectangle.angled"
+                )
+                if let pet = library.activePet {
+                    NavigationLink(value: MomentRoute.create(petId: pet.id, ownerId: pet.ownerId)) {
+                        Text("Add a Moment")
+                    }
+                    .buttonStyle(NeoPrimaryButtonStyle())
+                }
+            }
+            .padding(.horizontal, NeoSpacing.screenMargin)
+        case .loaded:
+            LazyVStack(spacing: NeoSpacing.lg) {
+                ForEach(viewModel.moments) { moment in
+                    collectionCard(moment)
+                        .onAppear {
+                            guard moment.id == viewModel.moments.last?.id else { return }
+                            Task { await viewModel.loadMore() }
+                        }
+                }
+                if viewModel.isLoadingMore {
+                    ProgressView("Loading more")
+                        .frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func collectionCard(_ moment: PetMoment) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            NavigationLink(value: MomentRoute.detail(momentId: moment.id, petId: moment.petId, ownerId: moment.ownerId)) {
+                MomentCardBody(moment: moment, imageURL: viewModel.coverURL(for: moment.id))
+            }
+            .buttonStyle(.plain)
+            HStack {
+                Text(moment.dateLabel())
+                    .font(NeoFont.caption)
+                    .foregroundStyle(NeoColor.warmBrown)
+                Spacer()
+                Button {
+                    Task { await viewModel.toggleFavorite(moment) }
+                } label: {
+                    Image(systemName: moment.isFavorite ? "heart.fill" : "heart")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                        .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(moment.isFavorite ? "Unfavorite \(moment.title)" : "Favorite \(moment.title)")
+            }
+            .padding(.horizontal, NeoSpacing.md)
+            .padding(.bottom, NeoSpacing.sm)
+        }
+        .background(NeoColor.white)
+        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+        .shadow(color: NeoColor.espresso.opacity(0.08), radius: 16, y: 8)
+        .padding(.horizontal, NeoSpacing.screenMargin)
     }
 }
 
@@ -396,6 +595,7 @@ struct MomentCardView: View {
 struct FeedCoverImage: View {
     var url: URL?
     var path: String?
+    var roundsCorners = true
     @State private var image: UIImage?
 
     var body: some View {
@@ -415,7 +615,7 @@ struct FeedCoverImage: View {
         .frame(maxWidth: .infinity)
         .frame(height: 220)
         .background(NeoColor.subtleBeige)
-        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: roundsCorners ? NeoSpacing.cardRadius : 0, style: .continuous))
         .clipped()
         .accessibilityHidden(true)
         .task(id: path) {

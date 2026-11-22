@@ -116,11 +116,18 @@ final class MemoryTimelineTests: XCTestCase {
         XCTAssertEqual(model.presentation(for: nil), .noPet)
 
         let owner = UUID()
-        let pet = makePet(owner: owner, id: UUID(), birthday: Date(timeIntervalSince1970: 1_600_000_000))
+        let pet = makePet(owner: owner, id: UUID(), birthday: nil)
         await model.load(pet: pet)
         XCTAssertEqual(model.presentation(for: pet), .empty)
         XCTAssertTrue(model.moments.isEmpty)
+        XCTAssertTrue(model.events.isEmpty)
         XCTAssertTrue(model.years.isEmpty)
+
+        let born = makePet(owner: owner, id: UUID(), birthday: Date(timeIntervalSince1970: 1_600_000_000))
+        await model.load(pet: born)
+        XCTAssertTrue(model.moments.isEmpty)
+        XCTAssertEqual(model.events.map(\.title), ["Birthday"])
+        XCTAssertEqual(model.presentation(for: born), .loaded)
 
         let failing = makeModel(repository: FailingMomentRepository())
         await failing.load(pet: pet)

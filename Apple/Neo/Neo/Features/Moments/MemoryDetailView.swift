@@ -441,7 +441,7 @@ private struct FlowingChips: View {
     }
 }
 
-private struct MomentShareSheet: UIViewControllerRepresentable {
+struct MomentShareSheet: UIViewControllerRepresentable {
     var image: UIImage
 
     func makeUIViewController(context: Context) -> UIActivityViewController {

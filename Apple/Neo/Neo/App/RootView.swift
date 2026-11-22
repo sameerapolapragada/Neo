@@ -73,9 +73,10 @@ private struct NoticeView: View {
 }
 
 enum NeoSection: Hashable {
-    case profile
+    case home
     case moments
     case timeline
+    case profile
 }
 
 struct MainTabView: View {
@@ -86,7 +87,7 @@ struct MainTabView: View {
     @State private var momentsModel: PetMomentsViewModel
     @State private var timelineModel: MemoryTimelineViewModel
     @State private var board: MomentBoard
-    @State private var section: NeoSection = .profile
+    @State private var section: NeoSection = .home
 
     init(app: AppModel, library: PetLibrary, dependencies: AppDependencies) {
         self.app = app
@@ -122,37 +123,53 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $section) {
-            NavigationStack {
-                PetProfileView(
-                    library: library,
-                    viewModel: profileModel,
-                    editing: dependencies.editing,
-                    app: app,
-                    onSignOut: { Task { await app.signOut() } }
-                )
-            }
-            .tabItem { Label("Profile", systemImage: "pawprint") }
-            .tag(NeoSection.profile)
+            HomeView(
+                library: library,
+                editing: dependencies.editing,
+                section: $section
+            )
+            .toolbar(.hidden, for: .tabBar)
+            .tag(NeoSection.home)
 
             PetMomentsView(
                 library: library,
                 viewModel: momentsModel,
                 editing: dependencies.editing,
                 board: board,
-                littleMomentReveal: app.littleMomentReveal
+                littleMomentReveal: app.littleMomentReveal,
+                tabSelection: $section
             )
-            .tabItem { Label("Moments", systemImage: "photo.on.rectangle.angled") }
+            .toolbar(.hidden, for: .tabBar)
             .tag(NeoSection.moments)
 
-            MemoryTimelineView(library: library, viewModel: timelineModel, editing: dependencies.editing, board: board)
-                .tabItem { Label("Timeline", systemImage: "book.closed") }
+            MemoryTimelineView(
+                library: library,
+                viewModel: timelineModel,
+                editing: dependencies.editing,
+                board: board,
+                tabSelection: $section
+            )
+            .toolbar(.hidden, for: .tabBar)
             .tag(NeoSection.timeline)
+
+            NavigationStack {
+                PetProfileView(
+                    library: library,
+                    viewModel: profileModel,
+                    editing: dependencies.editing,
+                    app: app,
+                    board: board,
+                    tabSelection: $section
+                )
+            }
+            .toolbar(.hidden, for: .tabBar)
+            .tag(NeoSection.profile)
         }
         .onChange(of: app.littleMomentReveal) { _, token in
             if token > 0 { section = .moments }
         }
         .tint(NeoColor.espresso)
-        .toolbarBackground(NeoColor.cream, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbarBackground(.hidden, for: .tabBar)
     }
 }

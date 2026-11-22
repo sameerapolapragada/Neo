@@ -18,5 +18,12 @@
         "config": "ios-production.yml"
       }
     }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6834079876"
+      }
+    }
   }
 }

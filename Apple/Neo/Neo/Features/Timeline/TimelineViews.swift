@@ -5,47 +5,128 @@ struct MemoryTimelineView: View {
     @Bindable var viewModel: MemoryTimelineViewModel
     var editing: ProfileEditingDependencies
     var board: MomentBoard
+    var tabSelection: Binding<NeoSection>? = nil
     @State private var path = NavigationPath()
+    @State private var filter: TimelineFilter = .all
+    @State private var showCalendar = false
+    @State private var calendarDate = Date()
+    @State private var calendarMiss: String?
+    @State private var scrollTarget: String?
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    header
-                    timelineContent
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        header
+                        filterBar
+                        if let calendarMiss {
+                            Text(calendarMiss)
+                                .font(NeoFont.callout)
+                                .foregroundStyle(NeoColor.espresso)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.bottom, NeoSpacing.md)
+                        }
+                        timelineContent
+                    }
+                    .padding(.horizontal, NeoSpacing.screenMargin)
+                    .padding(.vertical, NeoSpacing.lg)
                 }
-                .padding(.horizontal, NeoSpacing.screenMargin)
-                .padding(.vertical, NeoSpacing.lg)
+                .onChange(of: scrollTarget) { _, target in
+                    guard let target else { return }
+                    withAnimation(.easeOut(duration: 0.25)) {
+                        proxy.scrollTo(target, anchor: .top)
+                    }
+                }
             }
-            .background(NeoColor.cream.ignoresSafeArea())
-            .navigationDestination(for: MomentRoute.self) { route in
-                destination(route)
+            .background(NeoColor.homeBackground.ignoresSafeArea())
+            .neoTabBar(tabSelection)
+            .navigationDestination(for: TimelineLink.self) { link in
+                destination(link)
             }
             .refreshable {
-                await viewModel.load(pet: library.activePet)
+                await reload()
             }
             .onChange(of: board.changeToken) { _, _ in
                 Task { await viewModel.applyBoard() }
             }
+            .sheet(isPresented: $showCalendar) {
+                TimelineCalendarSheet(date: $calendarDate) {
+                    showCalendar = false
+                    Task { await jump(to: calendarDate) }
+                }
+            }
         }
         .task(id: library.activePet?.id) {
             path = NavigationPath()
-            await viewModel.load(pet: library.activePet)
+            filter = .all
+            calendarMiss = nil
+            await reload()
+        }
+        .onChange(of: path.count) { _, count in
+            guard count == 0 else { return }
+            Task { await viewModel.loadCare(pet: library.activePet, wellness: editing.wellness) }
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: NeoSpacing.xs) {
-            Text(title)
-                .font(NeoFont.displayName)
-                .foregroundStyle(NeoColor.black)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("A chronological journey of our memories.")
-                .font(NeoFont.callout)
-                .foregroundStyle(NeoColor.warmBrown)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(alignment: .top, spacing: NeoSpacing.md) {
+            VStack(alignment: .leading, spacing: NeoSpacing.xs) {
+                Text(title)
+                    .font(NeoFont.displayName)
+                    .foregroundStyle(NeoColor.espresso)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .font(NeoFont.callout)
+                    .foregroundStyle(NeoColor.espresso)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                showCalendar = true
+            } label: {
+                Image(systemName: "calendar")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                    .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
+                    .background(NeoColor.white)
+                    .clipShape(Circle())
+                    .overlay(Circle().stroke(NeoColor.homeBorder, lineWidth: 1))
+            }
+            .accessibilityLabel("Choose a date")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, NeoSpacing.md)
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: NeoSpacing.sm) {
+                ForEach(TimelineFilter.allCases) { item in
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            filter = item
+                            calendarMiss = nil
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: item.symbol)
+                            Text(item.rawValue)
+                        }
+                        .font(NeoFont.caption.weight(.semibold))
+                        .foregroundStyle(filter == item ? NeoColor.white : NeoColor.espresso)
+                        .padding(.horizontal, NeoSpacing.md)
+                        .frame(minHeight: 36)
+                        .background(filter == item ? NeoColor.espresso : NeoColor.white)
+                        .clipShape(Capsule())
+                        .shadow(color: NeoColor.espresso.opacity(0.06), radius: 4, y: 2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.rawValue)
+                    .accessibilityAddTraits(filter == item ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 4)
+        }
         .padding(.bottom, NeoSpacing.lg)
     }
 
@@ -72,59 +153,145 @@ struct MemoryTimelineView: View {
                     systemImage: "wifi.exclamationmark"
                 )
                 Button("Retry") {
-                    Task { await viewModel.load(pet: library.activePet) }
+                    Task { await reload() }
                 }
                 .buttonStyle(NeoPrimaryButtonStyle())
                 .accessibilityLabel("Retry loading timeline")
             }
         case .empty:
-            VStack(spacing: NeoSpacing.md) {
-                EmptyStateView(
-                    title: "The timeline is waiting",
-                    message: "Moments you save will appear here, in the order they happened.",
-                    systemImage: "book.closed"
-                )
-                if let pet = library.activePet {
-                    NavigationLink(value: MomentRoute.create(petId: pet.id, ownerId: pet.ownerId)) {
-                        Text("Add a moment")
-                    }
-                    .buttonStyle(NeoPrimaryButtonStyle())
-                    .accessibilityIdentifier("addTimelineMoment")
-                }
-            }
+            emptyJourney
         case .loaded:
-            if let loadError = viewModel.loadError {
-                InlineErrorText(message: loadError)
-                    .padding(.bottom, NeoSpacing.sm)
-            }
-            ForEach(Array(viewModel.years.enumerated()), id: \.element.id) { yearIndex, year in
-                TimelineYearHeader(title: year.title, connectsAbove: yearIndex > 0)
-                ForEach(year.moments) { moment in
-                    let isLast = moment.id == viewModel.moments.last?.id
-                    NavigationLink(value: TimelineNavigation.detailRoute(for: moment)) {
-                        HStack(alignment: .top, spacing: NeoSpacing.sm) {
-                            TimelineMarker(category: moment.category, continues: !isLast)
-                            TimelineMemoryCard(
-                                moment: moment,
-                                dateText: viewModel.dateLabel(for: moment),
-                                imageURL: viewModel.coverURL(for: moment.id)
-                            )
-                            .padding(.bottom, isLast ? 0 : NeoSpacing.md)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("timelineEntry")
-                    .onAppear {
-                        guard isLast else { return }
-                        Task { await viewModel.loadMore() }
-                    }
-                }
-            }
+            loadedTimeline
+        }
+    }
+
+    @ViewBuilder
+    private var loadedTimeline: some View {
+        if let loadError = viewModel.loadError {
+            InlineErrorText(message: loadError)
+                .padding(.bottom, NeoSpacing.sm)
+        }
+        let months = viewModel.months(matching: filter)
+        if months.isEmpty {
+            filteredEmpty
+        } else {
+            monthSections(months)
             if viewModel.isLoadingMore {
-                ProgressView("Loading older memories")
+                ProgressView("Loading older entries")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, NeoSpacing.md)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func monthSections(_ months: [TimelineMonth]) -> some View {
+        let lastID = months.last?.events.last?.id
+        ForEach(Array(months.enumerated()), id: \.element.id) { monthIndex, month in
+            TimelineMonthHeader(title: month.title, connectsAbove: monthIndex > 0)
+                .id(month.id)
+            ForEach(month.events) { event in
+                let continues = event.id != lastID
+                timelineRow(event, continues: continues)
+                    .onAppear {
+                        guard event.id == lastID, shouldPage else { return }
+                        Task { await viewModel.loadMore() }
+                    }
+            }
+        }
+    }
+
+    private var emptyJourney: some View {
+        VStack(spacing: NeoSpacing.md) {
+            EmptyStateView(
+                title: "Every journey starts somewhere.",
+                message: "Your pet's memories, milestones, and wellness check-ins will appear here.",
+                systemImage: "book.closed"
+            )
+            if let pet = library.activePet {
+                NavigationLink(value: TimelineLink.moment(.create(petId: pet.id, ownerId: pet.ownerId))) {
+                    Text("Add a Moment")
+                }
+                .buttonStyle(NeoPrimaryButtonStyle())
+                .accessibilityIdentifier("addTimelineMoment")
+                if editing.wellness != nil {
+                    NavigationLink(value: TimelineLink.pawCheck(Date())) {
+                        Text("Start Paw Check")
+                    }
+                    .buttonStyle(NeoSecondaryButtonStyle())
+                    .accessibilityIdentifier("startTimelinePawCheck")
+                }
+            }
+        }
+    }
+
+    private var filteredEmpty: some View {
+        VStack(spacing: NeoSpacing.md) {
+            EmptyStateView(
+                title: "No entries in this category yet.",
+                message: "Try another filter, or look further back.",
+                systemImage: "line.3.horizontal.decrease.circle"
+            )
+            Button("Show all") { filter = .all }
+                .buttonStyle(NeoSecondaryButtonStyle())
+            if viewModel.canLoadMore, filter != .health, filter != .wellness {
+                Button("Check older entries") {
+                    Task { await viewModel.loadMore() }
+                }
+                .buttonStyle(NeoQuietButtonStyle())
+            }
+        }
+    }
+
+    private var shouldPage: Bool {
+        switch filter {
+        case .all, .moments, .milestones: viewModel.canLoadMore
+        case .health, .wellness: false
+        }
+    }
+
+    @ViewBuilder
+    private func timelineRow(_ event: TimelineEvent, continues: Bool) -> some View {
+        let row = HStack(alignment: .top, spacing: NeoSpacing.sm) {
+            TimelineMarker(symbol: event.symbol, filled: event.category == .milestones, continues: continues)
+            TimelineEventCard(
+                event: event,
+                dateText: TimelineDateFormatting.fullDate(event.eventDate),
+                imageURL: momentCover(for: event)
+            )
+            .padding(.bottom, continues ? NeoSpacing.md : 0)
+        }
+        if event.isNavigable, let link = link(for: event) {
+            NavigationLink(value: link) { row }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("timelineEntry")
+        } else if case .birthday = event.source {
+            Button { tabSelection?.wrappedValue = .profile } label: { row }
+                .buttonStyle(.plain)
+        } else if case .adoption = event.source {
+            Button { tabSelection?.wrappedValue = .profile } label: { row }
+                .buttonStyle(.plain)
+        } else {
+            row
+        }
+    }
+
+    private func momentCover(for event: TimelineEvent) -> URL? {
+        guard case .moment(let id) = event.source else { return nil }
+        return viewModel.coverURL(for: id)
+    }
+
+    private func link(for event: TimelineEvent) -> TimelineLink? {
+        switch event.source {
+        case .moment(let id):
+            guard let moment = viewModel.moments.first(where: { $0.id == id }) else { return nil }
+            return .moment(TimelineNavigation.detailRoute(for: moment))
+        case .pawCheck:
+            return .pawCheck(event.eventDate)
+        case .weight(let id):
+            return .weight(id)
+        case .birthday, .adoption:
+            return nil
         }
     }
 
@@ -135,8 +302,65 @@ struct MemoryTimelineView: View {
         return "Timeline"
     }
 
+    private var subtitle: String {
+        if let name = library.activePet?.name, !name.isEmpty {
+            return "A complete view of \(name)'s journey."
+        }
+        return "A complete view of their journey."
+    }
+
+    private func reload() async {
+        await viewModel.load(pet: library.activePet)
+        await viewModel.loadCare(pet: library.activePet, wellness: editing.wellness)
+    }
+
+    private func jump(to date: Date) async {
+        await viewModel.loadThrough(date)
+        let identifier = viewModel.monthID(for: date)
+        let months = viewModel.months(matching: filter)
+        if months.contains(where: { $0.id == identifier }) {
+            calendarMiss = nil
+            scrollTarget = identifier
+        } else {
+            calendarMiss = "No records in \(viewModel.monthTitle(for: date))."
+        }
+    }
+
     @ViewBuilder
-    private func destination(_ route: MomentRoute) -> some View {
+    private func destination(_ link: TimelineLink) -> some View {
+        switch link {
+        case .moment(let route):
+            momentDestination(route)
+        case .pawCheck(let date):
+            if let pet = library.activePet, let wellness = editing.wellness {
+                PawCheckView(pet: pet, wellness: wellness, focusDate: date)
+            } else {
+                EmptyStateView(
+                    title: "Paw Check unavailable",
+                    message: "Add a pet profile before saving a check-in.",
+                    systemImage: "pawprint"
+                )
+            }
+        case .weight(let id):
+            if let pet = library.activePet, let wellness = editing.wellness {
+                WeightTrackerView(
+                    pet: pet,
+                    wellness: wellness,
+                    profileWeight: pet.weightLabel(),
+                    focusEntryID: id
+                )
+            } else {
+                EmptyStateView(
+                    title: "Weight record unavailable",
+                    message: "That weight record isn't on this account.",
+                    systemImage: "scalemass"
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func momentDestination(_ route: MomentRoute) -> some View {
         switch route {
         case .create(let petId, let ownerId):
             CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board)
@@ -152,11 +376,46 @@ struct MemoryTimelineView: View {
                     systemImage: "photo"
                 )
             }
+        case .collection(let browse):
+            MomentsCollectionView(library: library, editing: editing, board: board, browse: browse)
+        case .tags:
+            MomentTagDirectoryView(petName: library.activePet?.name ?? "Your pet")
+        case .addPet:
+            EditPetProfileView(ownerId: library.ownerId, pet: nil, editing: editing, library: library)
         }
     }
 }
 
-struct TimelineYearHeader: View {
+private enum TimelineLink: Hashable {
+    case moment(MomentRoute)
+    case pawCheck(Date)
+    case weight(UUID)
+}
+
+private struct TimelineCalendarSheet: View {
+    @Binding var date: Date
+    var show: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: NeoSpacing.lg) {
+                DatePicker("Date", selection: $date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(NeoColor.espresso)
+                Button("Show this month", action: show)
+                    .buttonStyle(NeoPrimaryButtonStyle())
+                Spacer()
+            }
+            .padding(NeoSpacing.screenMargin)
+            .background(NeoColor.homeBackground.ignoresSafeArea())
+            .navigationTitle("Jump to a date")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+struct TimelineMonthHeader: View {
     var title: String
     var connectsAbove: Bool
 
@@ -167,7 +426,7 @@ struct TimelineYearHeader: View {
                     .fill(connectsAbove ? TimelineMarker.line : Color.clear)
                     .frame(width: TimelineMarker.lineWidth, height: 14)
                 Circle()
-                    .fill(NeoColor.warmBrown)
+                    .fill(NeoColor.caramel)
                     .frame(width: 8, height: 8)
                 Rectangle()
                     .fill(TimelineMarker.line)
@@ -176,13 +435,12 @@ struct TimelineYearHeader: View {
             .frame(width: TimelineMarker.columnWidth)
             .accessibilityHidden(true)
             Text(title)
-                .font(NeoFont.caption.weight(.semibold))
+                .font(.system(.subheadline, design: .serif).weight(.semibold))
                 .foregroundStyle(NeoColor.espresso)
                 .padding(.horizontal, NeoSpacing.md)
                 .padding(.vertical, NeoSpacing.sm)
-                .background(NeoColor.white)
+                .background(NeoColor.peach)
                 .clipShape(Capsule())
-                .overlay(Capsule().stroke(NeoColor.subtleBeige, lineWidth: 1))
             Spacer(minLength: 0)
         }
         .accessibilityAddTraits(.isHeader)
@@ -193,21 +451,22 @@ struct TimelineYearHeader: View {
 struct TimelineMarker: View {
     static let columnWidth: CGFloat = 28
     static let lineWidth: CGFloat = 1.5
-    static let line = NeoColor.warmBrown.opacity(0.55)
+    static let line = NeoColor.caramel.opacity(0.7)
 
-    var category: MomentCategory
+    var symbol: String
+    var filled: Bool
     var continues: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
                 Circle()
-                    .fill(category == .milestone ? NeoColor.espresso : NeoColor.white)
+                    .fill(filled ? NeoColor.espresso : NeoColor.white)
                 Circle()
-                    .stroke(category == .milestone ? NeoColor.espresso : NeoColor.warmBrown, lineWidth: 1.5)
+                    .stroke(NeoColor.caramel, lineWidth: 1.5)
                 Image(systemName: symbol)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(category == .milestone ? NeoColor.white : NeoColor.warmBrown)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(filled ? NeoColor.white : NeoColor.espresso)
             }
             .frame(width: 28, height: 28)
             if continues {
@@ -221,40 +480,46 @@ struct TimelineMarker: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityHidden(true)
     }
-
-    private var symbol: String {
-        switch category {
-        case .daily: "sun.max"
-        case .adventure: "map"
-        case .milestone: "star.fill"
-        }
-    }
 }
 
-struct TimelineMemoryCard: View {
-    var moment: PetMoment
+struct TimelineEventCard: View {
+    var event: TimelineEvent
     var dateText: String
     var imageURL: URL?
 
     var body: some View {
         HStack(alignment: .top, spacing: NeoSpacing.sm) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
-                if moment.category == .milestone {
-                    Text("Milestone")
-                        .font(NeoFont.caption.weight(.semibold))
+                HStack(alignment: .firstTextBaseline, spacing: NeoSpacing.sm) {
+                    Image(systemName: event.symbol)
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(NeoColor.espresso)
+                        .accessibilityHidden(true)
+                    Text(event.title)
+                        .font(NeoFont.cardTitle)
+                        .foregroundStyle(NeoColor.espresso)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    if event.isNavigable || event.source == .birthday || event.source == .adoption {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(NeoColor.caramel)
+                            .accessibilityHidden(true)
+                    }
                 }
-                Text(moment.title)
-                    .font(NeoFont.cardTitle)
-                    .foregroundStyle(NeoColor.black)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                let preview = TimelineCaption.preview(moment.caption)
-                if !preview.isEmpty {
-                    Text(preview)
+                if let detail = event.detail, !detail.isEmpty {
+                    Text(detail)
                         .font(NeoFont.caption)
                         .foregroundStyle(NeoColor.warmBrown)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                }
+                if let metadata = event.metadata, !metadata.isEmpty {
+                    Text(metadata)
+                        .font(NeoFont.caption.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                        .lineLimit(3)
                         .multilineTextAlignment(.leading)
                 }
                 Text(dateText)
@@ -262,30 +527,29 @@ struct TimelineMemoryCard: View {
                     .foregroundStyle(NeoColor.warmBrown)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            TimelineThumbnail(url: imageURL, path: moment.coverPath)
+            if event.imagePath != nil || event.category == .moments {
+                TimelineThumbnail(url: imageURL, path: event.imagePath)
+            }
         }
         .padding(NeoSpacing.md)
         .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget, alignment: .leading)
-        .background(NeoColor.white)
-        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous))
+        .background(event.category == .wellness ? NeoColor.sage : NeoColor.white)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous)
-                .stroke(
-                    moment.category == .milestone ? NeoColor.espresso.opacity(0.35) : NeoColor.subtleBeige,
-                    lineWidth: moment.category == .milestone ? 1.5 : 1
-                )
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(NeoColor.homeBorder, lineWidth: 1)
         )
+        .shadow(color: NeoColor.espresso.opacity(0.04), radius: 6, y: 2)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
-        .accessibilityHint("Opens this memory")
+        .accessibilityHint(event.isNavigable ? "Opens this record" : "Opens the pet profile")
     }
 
     private var accessibilityText: String {
-        let preview = TimelineCaption.preview(moment.caption)
-        if preview.isEmpty {
-            return "\(moment.title), \(moment.category.rawValue), \(dateText)"
-        }
-        return "\(moment.title), \(moment.category.rawValue), \(dateText). \(preview)"
+        [event.title, event.detail, event.metadata, dateText]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
     }
 }
 

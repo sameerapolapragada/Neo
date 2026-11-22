@@ -25,6 +25,8 @@ final class PetMomentsViewModel {
     private(set) var coverURLs: [UUID: URL] = [:]
     private(set) var filter: MomentCategoryFilter = .all
     private(set) var tagFilter: MomentTag?
+    private(set) var favoritesOnly = false
+    private(set) var latestAdded: PetMoment?
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
     private(set) var canLoadMore = false
@@ -60,7 +62,7 @@ final class PetMomentsViewModel {
         if isLoading && moments.isEmpty { return .loading }
         if !didLoad && moments.isEmpty && loadError == nil { return .loading }
         if loadError != nil && moments.isEmpty { return .failed }
-        if moments.isEmpty && filter == .all && tagFilter == nil { return .empty }
+        if moments.isEmpty && filter == .all && tagFilter == nil && !favoritesOnly { return .empty }
         if moments.isEmpty { return .filteredEmpty }
         return .loaded
     }
@@ -74,6 +76,7 @@ final class PetMomentsViewModel {
         }
         if loadedPetID != pet.id {
             moments = []
+            latestAdded = nil
             coverURLs = [:]
             nextCursor = nil
             canLoadMore = false
@@ -90,12 +93,11 @@ final class PetMomentsViewModel {
         }
         do {
             let page: MomentPage
-            if tagFilter != nil {
+            if tagFilter != nil || favoritesOnly {
                 let all = try await repository.list(petId: pet.id, ownerId: pet.ownerId)
-                page = MomentPage(
-                    moments: MomentFeedSorting.matching(all, category: filter.category, tag: tagFilter),
-                    nextCursor: nil
-                )
+                let matched = MomentFeedSorting.matching(all, category: filter.category, tag: tagFilter)
+                let visible = favoritesOnly ? matched.filter(\.isFavorite) : matched
+                page = MomentPage(moments: visible, nextCursor: nil)
             } else {
                 page = try await repository.page(
                     petId: pet.id,
@@ -112,7 +114,11 @@ final class PetMomentsViewModel {
             coverURLs = [:]
             appliedDeltaID = deltaFloor
             let additions = mergeBoard(after: deltaFloor)
+            publishLatest(from: page.moments + additions)
             await resolveCovers(for: page.moments + additions)
+            if canLoadMore {
+                await correctLatest(pet: pet, generation: generation)
+            }
             loadError = nil
             didLoad = true
         } catch {
@@ -122,9 +128,21 @@ final class PetMomentsViewModel {
         }
     }
 
+    func configureBrowse(category: MomentCategory?, tag: MomentTag?, favoritesOnly: Bool) {
+        switch category {
+        case .daily: filter = .daily
+        case .adventure: filter = .adventure
+        case .milestone: filter = .milestone
+        case nil: filter = .all
+        }
+        tagFilter = tag
+        self.favoritesOnly = favoritesOnly
+    }
+
     func apply(_ filter: MomentCategoryFilter, pet: Pet?) async {
-        guard filter != self.filter else { return }
+        guard filter != self.filter || favoritesOnly else { return }
         self.filter = filter
+        favoritesOnly = false
         moments = []
         coverURLs = [:]
         nextCursor = nil
@@ -135,8 +153,9 @@ final class PetMomentsViewModel {
     }
 
     func apply(tag: MomentTag?, pet: Pet?) async {
-        guard tag != tagFilter else { return }
+        guard tag != tagFilter || favoritesOnly else { return }
         tagFilter = tag
+        favoritesOnly = false
         moments = []
         coverURLs = [:]
         nextCursor = nil
@@ -177,6 +196,7 @@ final class PetMomentsViewModel {
             moments.append(contentsOf: fresh)
             nextCursor = page.nextCursor
             canLoadMore = page.nextCursor != nil
+            publishLatest(from: fresh)
             await resolveCovers(for: fresh)
             loadError = nil
         } catch {
@@ -201,6 +221,9 @@ final class PetMomentsViewModel {
             if let index = moments.firstIndex(where: { $0.id == saved.id }) {
                 moments[index].isFavorite = saved.isFavorite
             }
+            if latestAdded?.id == saved.id {
+                latestAdded = saved
+            }
             favoriteError = nil
         } catch {
             favoriteError = error.localizedDescription
@@ -211,14 +234,52 @@ final class PetMomentsViewModel {
         guard let board else { return }
         if board.petId != loadedPetID || board.ownerId != loadedOwnerID {
             moments = []
+            latestAdded = nil
             coverURLs = [:]
             nextCursor = nil
             canLoadMore = false
             return
         }
+        let pending = board.deltas(after: appliedDeltaID)
         let additions = mergeBoard(after: appliedDeltaID)
+        for delta in pending {
+            switch delta.kind {
+            case .saved(let moment):
+                publishLatest(from: [moment])
+            case .deleted(let id) where latestAdded?.id == id:
+                latestAdded = Self.newestCreated(moments)
+            case .deleted:
+                break
+            }
+        }
         if !additions.isEmpty {
             await resolveCovers(for: additions)
+        }
+    }
+
+    private func publishLatest(from moments: [PetMoment]) {
+        for moment in moments where moment.petId == loadedPetID && moment.ownerId == loadedOwnerID {
+            if let current = latestAdded, current.id != moment.id {
+                latestAdded = Self.newestCreated([current, moment])
+            } else {
+                latestAdded = moment
+            }
+        }
+    }
+
+    private func correctLatest(pet: Pet, generation: Int) async {
+        guard let catalog = try? await repository.list(petId: pet.id, ownerId: pet.ownerId) else { return }
+        guard generation == loadGeneration else { return }
+        latestAdded = Self.newestCreated(catalog)
+        if let latestAdded {
+            await resolveCovers(for: [latestAdded])
+        }
+    }
+
+    static func newestCreated(_ moments: [PetMoment]) -> PetMoment? {
+        moments.max { lhs, rhs in
+            if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+            return lhs.id.uuidString < rhs.id.uuidString
         }
     }
 
@@ -246,6 +307,7 @@ final class PetMomentsViewModel {
 
     private func clear() {
         moments = []
+        latestAdded = nil
         coverURLs = [:]
         nextCursor = nil
         canLoadMore = false
@@ -369,17 +431,19 @@ final class CreatePetMomentViewModel {
         self.board = board
         let suggestedTitle = prefill?.title ?? ""
         let suggestedCategory = prefill?.category ?? .daily
+        let suggestedTags = prefill?.tag.map { [$0] } ?? []
         self.baselineDate = now
         self.baselineTitle = suggestedTitle
         self.baselineCaption = ""
         self.baselineCategory = suggestedCategory
-        self.baselineTags = []
+        self.baselineTags = suggestedTags
         self.baselinePhotoIDs = []
         self.preservedFavorite = false
         self.preservedCreatedAt = nil
         self.originalPaths = []
         self.title = suggestedTitle
         self.category = suggestedCategory
+        self.tags = suggestedTags
         self.momentDate = now
     }
 

@@ -5,9 +5,11 @@ struct PetProfileView: View {
     @Bindable var viewModel: PetProfileViewModel
     var editing: ProfileEditingDependencies
     var app: AppModel
-    var onSignOut: () -> Void
+    var board: MomentBoard
+    var tabSelection: Binding<NeoSection>? = nil
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var weekCounts = ProfileWeekCounts()
 
     var body: some View {
         Group {
@@ -28,70 +30,44 @@ struct PetProfileView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(NeoColor.cream.ignoresSafeArea())
-        .navigationTitle("Profile")
+        .background(NeoColor.homeBackground.ignoresSafeArea())
+        .neoTabBar(tabSelection)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(NeoColor.cream, for: .navigationBar)
+        .toolbar(library.pets.count > 1 ? .visible : .hidden, for: .navigationBar)
         .toolbar {
             if library.pets.count > 1 {
                 ToolbarItem(placement: .topBarLeading) {
                     petSwitcher
                 }
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                NavigationLink {
-                    AccountSettingsView(app: app)
-                } label: {
-                    Image(systemName: "person.crop.circle")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(NeoColor.espresso)
-                        .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
-                }
-                .accessibilityLabel("Account settings")
-                Button("Log Out", action: onSignOut)
-                    .font(NeoFont.caption.weight(.semibold))
-                    .foregroundStyle(NeoColor.warmBrown)
-                    .accessibilityLabel("Log out")
-            }
         }
         .task {
             await viewModel.load()
+            await refreshWeek()
         }
         .onChange(of: library.activePet?.id) { _, _ in
-            Task { await viewModel.loadDetails() }
+            Task {
+                await viewModel.loadDetails()
+                await refreshWeek()
+            }
         }
         .onChange(of: library.activePet?.updatedAt) { _, _ in
-            Task { await viewModel.loadDetails() }
+            Task {
+                await viewModel.loadDetails()
+                await refreshWeek()
+            }
         }
     }
 
     private func loaded(_ pet: Pet) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: NeoSpacing.lg) {
-                hero(pet)
-                PetIdentityCard(pet: pet) {
-                    Task { await viewModel.toggleFavorite() }
-                }
-                .padding(.horizontal, NeoSpacing.screenMargin)
-                .padding(.top, -56)
-
-                NeoCard {
-                    PetInfoRow(systemImage: "hourglass", title: "Age", value: PetProfileDisplay.age(for: pet))
-                    PetInfoRow(systemImage: "gift", title: "Birthday", value: PetProfileDisplay.birthday(for: pet))
-                    PetInfoRow(systemImage: "person", title: "Sex", value: pet.sex.title, isQuiet: pet.sex == .unknown)
-                    PetInfoRow(systemImage: "heart", title: "Spayed or neutered", value: pet.reproductiveStatus.title, isQuiet: pet.reproductiveStatus == .unknown)
-                    PetInfoRow(systemImage: "ruler", title: "Size", value: pet.sizeCategory.title, isQuiet: pet.sizeCategory == .unknown)
-                    PetInfoRow(systemImage: "tag", title: "Breed", value: PetProfileDetails.breedLine(for: pet), isQuiet: pet.breedIdentity == .unknown && pet.breed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    PetInfoRow(systemImage: "scalemass", title: "Weight", value: PetProfileDisplay.weight(for: pet))
-                    PetInfoRow(systemImage: "star", title: "Favorite toy", value: PetProfileDisplay.favoriteToy(for: pet))
-                }
-                .padding(.horizontal, NeoSpacing.screenMargin)
-
-                PetCareLinks(pet: pet, editing: editing)
-                    .padding(.horizontal, NeoSpacing.screenMargin)
-
-                quickStats(for: pet)
-                    .padding(.horizontal, NeoSpacing.screenMargin)
+                profileHeader(pet)
+                identityCard(pet)
+                quickActions(pet)
+                weekSection(pet)
+                managementRows
+                ProfileDecorativeIllustration()
 
                 if let statsError = viewModel.statsError {
                     VStack(alignment: .leading, spacing: NeoSpacing.sm) {
@@ -99,7 +75,6 @@ struct PetProfileView: View {
                         Button("Retry") { Task { await viewModel.retry() } }
                             .buttonStyle(NeoSecondaryButtonStyle())
                     }
-                    .padding(.horizontal, NeoSpacing.screenMargin)
                 }
 
                 VStack(alignment: .leading, spacing: NeoSpacing.sm) {
@@ -117,12 +92,13 @@ struct PetProfileView: View {
                     .disabled(viewModel.isDeleting)
                     .accessibilityIdentifier("deletePet")
                 }
-                .padding(.horizontal, NeoSpacing.screenMargin)
             }
+            .padding(.horizontal, NeoSpacing.screenMargin)
             .padding(.bottom, NeoSpacing.xl)
         }
         .refreshable {
             await viewModel.load()
+            await refreshWeek()
         }
         .overlay {
             if viewModel.isDeleting {
@@ -154,6 +130,168 @@ struct PetProfileView: View {
             }
         } message: {
             Text("This deletes the pet, memories, photos, check-ins, and weight history.")
+        }
+    }
+
+    private func profileHeader(_ pet: Pet) -> some View {
+        HStack(alignment: .top, spacing: NeoSpacing.md) {
+            VStack(alignment: .leading, spacing: NeoSpacing.xs) {
+                Text("\(pet.name)'s Profile")
+                    .font(NeoFont.displayName)
+                    .foregroundStyle(NeoColor.espresso)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Manage \(pet.name)'s info, care, and preferences.")
+                    .font(NeoFont.callout)
+                    .foregroundStyle(NeoColor.espresso)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            NavigationLink {
+                AccountSettingsView(app: app)
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(NeoColor.white)
+                    .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
+                    .background(NeoColor.espresso)
+                    .clipShape(Circle())
+            }
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    private func identityCard(_ pet: Pet) -> some View {
+        NavigationLink {
+            editDestination(pet: pet)
+        } label: {
+            ProfileIdentityCard(pet: pet, photoURL: viewModel.photoURL)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("editProfile")
+        .overlay(alignment: .bottomLeading) {
+            PetPhotoReplaceButton(pet: pet, editing: editing, library: library)
+                .padding(.leading, 84)
+                .padding(.bottom, 16)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                Task { await viewModel.toggleFavorite() }
+            } label: {
+                Image(systemName: pet.isFavorite ? "heart.fill" : "heart")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                    .frame(width: NeoSpacing.minTapTarget, height: NeoSpacing.minTapTarget)
+                    .background(NeoColor.white.opacity(0.92))
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, NeoSpacing.sm)
+            .padding(.trailing, 40)
+            .accessibilityLabel(pet.isFavorite ? "Remove \(pet.name) from favorites" : "Favorite \(pet.name)")
+        }
+    }
+
+    private func quickActions(_ pet: Pet) -> some View {
+        let columns = Array(
+            repeating: GridItem(.flexible(), spacing: NeoSpacing.sm),
+            count: dynamicTypeSize.isAccessibilitySize ? 2 : 4
+        )
+        return LazyVGrid(columns: columns, spacing: NeoSpacing.sm) {
+            if let wellness = editing.wellness {
+                NavigationLink {
+                    PawCheckView(pet: pet, wellness: wellness)
+                        .onDisappear { Task { await refreshWeek() } }
+                } label: {
+                    ProfileQuickActionCard(title: "Paw Check", symbol: "waveform.path.ecg", fill: NeoColor.sage)
+                }
+                .buttonStyle(.plain)
+                NavigationLink {
+                    WeightTrackerView(pet: pet, wellness: wellness, profileWeight: pet.weightLabel())
+                        .onDisappear { Task { await refreshWeek() } }
+                } label: {
+                    ProfileQuickActionCard(title: "Log Weight", symbol: "scalemass", fill: NeoColor.peach)
+                }
+                .buttonStyle(.plain)
+            }
+            ProfileQuickActionCard(title: "Care Reminders", symbol: "calendar", fill: NeoColor.homeBackground, available: false)
+            NavigationLink {
+                CreatePetMomentView(ownerId: pet.ownerId, petId: pet.id, editing: editing, board: board)
+            } label: {
+                ProfileQuickActionCard(title: "Add Moment", symbol: "photo", fill: NeoColor.peach)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func weekSection(_ pet: Pet) -> some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+            HStack {
+                Text("This Week")
+                    .font(NeoFont.sectionTitle)
+                    .foregroundStyle(NeoColor.espresso)
+                Spacer()
+                NavigationLink {
+                    ProfileWeekDetailView(pet: pet, counts: weekCounts, editing: editing)
+                } label: {
+                    Text("View Details")
+                        .font(NeoFont.callout.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                }
+                .accessibilityLabel("View this week's details")
+            }
+            ProfileWeekSummary(counts: weekCounts)
+        }
+    }
+
+    private var managementRows: some View {
+        VStack(spacing: NeoSpacing.sm) {
+            ProfileManagementRow(
+                title: "Health & Care",
+                subtitle: "Vaccines, medications, and health records",
+                symbol: "cross.case",
+                tint: NeoColor.sage,
+                available: false
+            )
+            ProfileManagementRow(
+                title: "Nutrition",
+                subtitle: "Food, feeding schedule, and preferences",
+                symbol: "fork.knife",
+                tint: NeoColor.peach,
+                available: false
+            )
+            NavigationLink {
+                AccountSettingsView(app: app)
+            } label: {
+                ProfileManagementRow(
+                    title: "Preferences",
+                    subtitle: "Notifications and account",
+                    symbol: "slider.horizontal.3",
+                    tint: NeoColor.peach,
+                    available: true
+                )
+            }
+            .buttonStyle(.plain)
+            ProfileManagementRow(
+                title: "Pet Family",
+                subtitle: "Manage family access and sharing",
+                symbol: "person.2",
+                tint: NeoColor.sage,
+                available: false
+            )
+        }
+    }
+
+    private func refreshWeek() async {
+        guard let pet = library.activePet, let wellness = editing.wellness else {
+            weekCounts = ProfileWeekCounts()
+            return
+        }
+        do {
+            async let checks = wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
+            async let weights = wellness.weightEntries(petId: pet.id, ownerId: pet.ownerId)
+            weekCounts = ProfileWeekCounts.make(checks: try await checks, weights: try await weights)
+        } catch {
+            weekCounts = ProfileWeekCounts()
         }
     }
 
@@ -238,17 +376,17 @@ struct PetProfileView: View {
 
     private var empty: some View {
         ScreenScaffold {
-            NeoLogoMark(maxWidth: 168)
+            NeoLogoMark(maxWidth: 120)
                 .frame(maxWidth: .infinity)
             EmptyStateView(
-                title: "Their story starts here",
-                message: "Create a profile for the companion you want to remember.",
+                title: "Every great story starts with a friend.",
+                message: "Add your pet to begin their journey with Neo.",
                 systemImage: "pawprint"
             )
             NavigationLink {
                 editDestination(pet: nil)
             } label: {
-                Text("Create Pet Profile")
+                Text("Add Your Pet")
             }
             .buttonStyle(NeoPrimaryButtonStyle())
             .accessibilityIdentifier("createPetProfile")
@@ -367,7 +505,7 @@ private struct PetProfileSamplePreview: View {
                     viewModel: viewModel,
                     editing: editing,
                     app: AppModel(dependencies: nil, configurationState: .missing),
-                    onSignOut: {}
+                    board: MomentBoard()
                 )
             } else {
                 ProgressView("Loading sample data")

@@ -36,6 +36,12 @@ struct AccountSettingsView: View {
                     .accessibilityIdentifier("deletingAccount")
             }
 
+            Button("Log Out") {
+                Task { await app.signOut() }
+            }
+            .buttonStyle(NeoSecondaryButtonStyle())
+            .accessibilityLabel("Log out")
+
             Button("Delete Account") {
                 errorMessage = nil
                 if password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

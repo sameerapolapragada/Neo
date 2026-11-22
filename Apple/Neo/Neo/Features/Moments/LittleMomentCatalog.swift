@@ -20,6 +20,7 @@ struct MomentDraftPrefill: Hashable, Sendable {
     var title: String
     var category: MomentCategory
     var promptId: String
+    var tag: MomentTag? = nil
 }
 
 enum LittleMomentCatalog {

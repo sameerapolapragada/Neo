@@ -22,6 +22,7 @@ final class MemoryTimelineViewModel {
 
     private(set) var years: [TimelineYear] = []
     private(set) var moments: [PetMoment] = []
+    private(set) var events: [TimelineEvent] = []
     private(set) var coverURLs: [UUID: URL] = [:]
     private(set) var isLoading = false
     private(set) var isLoadingMore = false
@@ -34,6 +35,9 @@ final class MemoryTimelineViewModel {
     private var loadedPetID: UUID?
     private var loadedOwnerID: UUID?
     private var appliedDeltaID = 0
+    private var timelinePet: Pet?
+    private var pawChecks: [PawCheck] = []
+    private var weightEntries: [WeightEntry] = []
 
     init(
         repository: any MomentRepository,
@@ -51,11 +55,34 @@ final class MemoryTimelineViewModel {
 
     func presentation(for pet: Pet?) -> TimelinePresentation {
         guard pet != nil else { return .noPet }
-        if isLoading && moments.isEmpty { return .loading }
-        if !didLoad && moments.isEmpty && loadError == nil { return .loading }
-        if loadError != nil && moments.isEmpty { return .failed }
-        if moments.isEmpty { return .empty }
+        if isLoading && events.isEmpty { return .loading }
+        if !didLoad && events.isEmpty && loadError == nil { return .loading }
+        if loadError != nil && events.isEmpty { return .failed }
+        if events.isEmpty { return .empty }
         return .loaded
+    }
+
+    func months(matching filter: TimelineFilter) -> [TimelineMonth] {
+        TimelineAssembly.months(from: events, matching: filter, calendar: calendar)
+    }
+
+    func monthID(for date: Date) -> String {
+        TimelineAssembly.monthID(for: date, calendar: calendar)
+    }
+
+    func monthTitle(for date: Date) -> String {
+        TimelineAssembly.monthTitle(for: date, calendar: calendar)
+    }
+
+    /// Pages older moments until the selected month is loaded or the feed is exhausted.
+    func loadThrough(_ date: Date) async {
+        let target = calendar.dateInterval(of: .month, for: date)?.start ?? calendar.startOfDay(for: date)
+        var pages = 0
+        while canLoadMore, pages < 40 {
+            guard let oldest = moments.last?.momentDate, oldest > target else { return }
+            await loadMore()
+            pages += 1
+        }
     }
 
     func coverURL(for id: UUID) -> URL? {
@@ -67,6 +94,9 @@ final class MemoryTimelineViewModel {
         if board.petId != loadedPetID || board.ownerId != loadedOwnerID {
             moments = []
             years = []
+            events = []
+            pawChecks = []
+            weightEntries = []
             coverURLs = [:]
             nextCursor = nil
             canLoadMore = false
@@ -74,6 +104,7 @@ final class MemoryTimelineViewModel {
         }
         let additions = mergeBoard(after: appliedDeltaID)
         years = TimelineGrouping.years(from: moments, calendar: calendar)
+        rebuildEvents()
         if !additions.isEmpty {
             await resolveCovers(for: additions, replacing: false)
         }
@@ -111,10 +142,14 @@ final class MemoryTimelineViewModel {
         if loadedPetID != pet.id {
             moments = []
             years = []
+            events = []
             coverURLs = [:]
             nextCursor = nil
             canLoadMore = false
+            pawChecks = []
+            weightEntries = []
         }
+        timelinePet = pet
         loadedPetID = pet.id
         loadedOwnerID = pet.ownerId
         board?.activate(petId: pet.id, ownerId: pet.ownerId)
@@ -140,6 +175,7 @@ final class MemoryTimelineViewModel {
             appliedDeltaID = deltaFloor
             let additions = mergeBoard(after: deltaFloor)
             years = TimelineGrouping.years(from: moments, calendar: calendar)
+            rebuildEvents()
             await resolveCovers(for: page.moments + additions, replacing: true)
             loadError = nil
             didLoad = true
@@ -184,6 +220,7 @@ final class MemoryTimelineViewModel {
             nextCursor = page.nextCursor
             canLoadMore = page.nextCursor != nil
             years = TimelineGrouping.years(from: moments, calendar: calendar)
+            rebuildEvents()
             await resolveCovers(for: fresh, replacing: false)
             loadError = nil
         } catch {
@@ -192,9 +229,51 @@ final class MemoryTimelineViewModel {
         }
     }
 
+    func loadCare(pet: Pet?, wellness: (any PetWellnessRepository)?) async {
+        guard let pet, let wellness, pet.id == loadedPetID, pet.ownerId == loadedOwnerID else {
+            if pet == nil {
+                pawChecks = []
+                weightEntries = []
+                rebuildEvents()
+            }
+            return
+        }
+        timelinePet = pet
+        let generation = loadGeneration
+        do {
+            async let checks = wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
+            async let weights = wellness.weightEntries(petId: pet.id, ownerId: pet.ownerId)
+            let loadedChecks = try await checks
+            let loadedWeights = try await weights
+            guard generation == loadGeneration, loadedPetID == pet.id else { return }
+            pawChecks = loadedChecks
+            weightEntries = loadedWeights
+            rebuildEvents()
+        } catch {
+            guard generation == loadGeneration else { return }
+            if events.isEmpty {
+                loadError = error.localizedDescription
+            }
+        }
+    }
+
+    private func rebuildEvents() {
+        events = TimelineAssembly.events(
+            pet: timelinePet,
+            moments: moments,
+            checks: pawChecks,
+            weights: weightEntries,
+            calendar: calendar
+        )
+    }
+
     private func clear() {
         moments = []
         years = []
+        events = []
+        pawChecks = []
+        weightEntries = []
+        timelinePet = nil
         coverURLs = [:]
         nextCursor = nil
         canLoadMore = false
