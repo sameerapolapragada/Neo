@@ -33,14 +33,7 @@ struct PetProfileView: View {
         .background(NeoColor.homeBackground.ignoresSafeArea())
         .neoTabBar(tabSelection)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(library.pets.count > 1 ? .visible : .hidden, for: .navigationBar)
-        .toolbar {
-            if library.pets.count > 1 {
-                ToolbarItem(placement: .topBarLeading) {
-                    petSwitcher
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             await viewModel.load()
             await refreshWeek()
@@ -134,6 +127,20 @@ struct PetProfileView: View {
     }
 
     private func profileHeader(_ pet: Pet) -> some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.md) {
+            NeoPetSwitcher(
+                library: library,
+                media: editing.media,
+                displayedPet: pet,
+                canSwitch: true,
+                onSelect: { viewModel.select($0) },
+                addPet: { editDestination(pet: nil) }
+            )
+            profileTitle(pet)
+        }
+    }
+
+    private func profileTitle(_ pet: Pet) -> some View {
         HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text("\(pet.name)'s Profile")
@@ -199,14 +206,14 @@ struct PetProfileView: View {
         return LazyVGrid(columns: columns, spacing: NeoSpacing.sm) {
             if let wellness = editing.wellness {
                 NavigationLink {
-                    PawCheckView(pet: pet, wellness: wellness)
+                    PawCheckView(pet: pet, library: library, editing: editing, wellness: wellness)
                         .onDisappear { Task { await refreshWeek() } }
                 } label: {
                     ProfileQuickActionCard(title: "Paw Check", symbol: "waveform.path.ecg", fill: NeoColor.sage)
                 }
                 .buttonStyle(.plain)
                 NavigationLink {
-                    WeightTrackerView(pet: pet, wellness: wellness, profileWeight: pet.weightLabel())
+                    WeightTrackerView(pet: pet, library: library, editing: editing, wellness: wellness, profileWeight: pet.weightLabel())
                         .onDisappear { Task { await refreshWeek() } }
                 } label: {
                     ProfileQuickActionCard(title: "Log Weight", symbol: "scalemass", fill: NeoColor.peach)
@@ -215,7 +222,14 @@ struct PetProfileView: View {
             }
             ProfileQuickActionCard(title: "Care Reminders", symbol: "calendar", fill: NeoColor.homeBackground, available: false)
             NavigationLink {
-                CreatePetMomentView(ownerId: pet.ownerId, petId: pet.id, editing: editing, board: board)
+                CreatePetMomentView(
+                    ownerId: pet.ownerId,
+                    petId: pet.id,
+                    editing: editing,
+                    board: board,
+                    library: library,
+                    petName: pet.name
+                )
             } label: {
                 ProfileQuickActionCard(title: "Add Moment", symbol: "photo", fill: NeoColor.peach)
             }
@@ -231,7 +245,7 @@ struct PetProfileView: View {
                     .foregroundStyle(NeoColor.espresso)
                 Spacer()
                 NavigationLink {
-                    ProfileWeekDetailView(pet: pet, counts: weekCounts, editing: editing)
+                    ProfileWeekDetailView(pet: pet, counts: weekCounts, editing: editing, library: library)
                 } label: {
                     Text("View Details")
                         .font(NeoFont.callout.weight(.semibold))
@@ -286,11 +300,15 @@ struct PetProfileView: View {
             weekCounts = ProfileWeekCounts()
             return
         }
+        let requested = pet.id
         do {
             async let checks = wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
             async let weights = wellness.weightEntries(petId: pet.id, ownerId: pet.ownerId)
-            weekCounts = ProfileWeekCounts.make(checks: try await checks, weights: try await weights)
+            let counts = ProfileWeekCounts.make(checks: try await checks, weights: try await weights)
+            guard library.activePet?.id == requested else { return }
+            weekCounts = counts
         } catch {
+            guard library.activePet?.id == requested else { return }
             weekCounts = ProfileWeekCounts()
         }
     }
@@ -386,7 +404,7 @@ struct PetProfileView: View {
             NavigationLink {
                 editDestination(pet: nil)
             } label: {
-                Text("Add Your Pet")
+                Text("Add Your First Pet")
             }
             .buttonStyle(NeoPrimaryButtonStyle())
             .accessibilityIdentifier("createPetProfile")
@@ -404,28 +422,6 @@ struct PetProfileView: View {
                 .buttonStyle(NeoPrimaryButtonStyle())
                 .accessibilityLabel("Retry loading profile")
         }
-    }
-
-    private var petSwitcher: some View {
-        Menu {
-            ForEach(library.pets) { pet in
-                Button {
-                    viewModel.select(pet)
-                } label: {
-                    if pet.id == library.activePet?.id {
-                        Label(pet.name, systemImage: "checkmark")
-                    } else {
-                        Text(pet.name)
-                    }
-                }
-            }
-        } label: {
-            Label(library.activePet?.name ?? "Pets", systemImage: "pawprint")
-                .font(NeoFont.caption.weight(.semibold))
-                .foregroundStyle(NeoColor.espresso)
-                .frame(minHeight: NeoSpacing.minTapTarget)
-        }
-        .accessibilityLabel("Switch pet, current pet \(library.activePet?.name ?? "none")")
     }
 
     private func editDestination(pet: Pet?) -> some View {

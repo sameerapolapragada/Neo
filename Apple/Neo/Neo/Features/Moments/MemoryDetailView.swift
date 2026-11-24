@@ -133,7 +133,8 @@ struct MemoryDetailView: View {
                         editing: editing,
                         moment: moment,
                         photoURLs: photoURLMap,
-                        board: board
+                        board: board,
+                        petName: viewModel.pet.name
                     )
                 }
             }

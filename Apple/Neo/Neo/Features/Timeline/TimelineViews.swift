@@ -70,7 +70,15 @@ struct MemoryTimelineView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: NeoSpacing.md) {
+        VStack(alignment: .leading, spacing: NeoSpacing.md) {
+            NeoPetSwitcher(
+                library: library,
+                media: editing.media,
+                canSwitch: true,
+                onSelect: { library.select($0) },
+                addPet: { addPetForm }
+            )
+            HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)
                     .font(NeoFont.displayName)
@@ -94,6 +102,7 @@ struct MemoryTimelineView: View {
                     .overlay(Circle().stroke(NeoColor.homeBorder, lineWidth: 1))
             }
             .accessibilityLabel("Choose a date")
+            }
         }
         .padding(.bottom, NeoSpacing.md)
     }
@@ -333,7 +342,7 @@ struct MemoryTimelineView: View {
             momentDestination(route)
         case .pawCheck(let date):
             if let pet = library.activePet, let wellness = editing.wellness {
-                PawCheckView(pet: pet, wellness: wellness, focusDate: date)
+                PawCheckView(pet: pet, library: library, editing: editing, wellness: wellness, focusDate: date)
             } else {
                 EmptyStateView(
                     title: "Paw Check unavailable",
@@ -345,6 +354,8 @@ struct MemoryTimelineView: View {
             if let pet = library.activePet, let wellness = editing.wellness {
                 WeightTrackerView(
                     pet: pet,
+                    library: library,
+                    editing: editing,
                     wellness: wellness,
                     profileWeight: pet.weightLabel(),
                     focusEntryID: id
@@ -356,16 +367,27 @@ struct MemoryTimelineView: View {
                     systemImage: "scalemass"
                 )
             }
+        case .addPet:
+            addPetForm
         }
+    }
+
+    private var addPetForm: some View {
+        EditPetProfileView(
+            ownerId: library.ownerId,
+            pet: nil,
+            editing: editing,
+            library: library
+        )
     }
 
     @ViewBuilder
     private func momentDestination(_ route: MomentRoute) -> some View {
         switch route {
         case .create(let petId, let ownerId):
-            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board)
+            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, library: library)
         case .prompted(let petId, let ownerId, let prefill):
-            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, prefill: prefill)
+            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, prefill: prefill, library: library)
         case .detail(let momentId, let petId, let ownerId):
             if let pet = library.activePet, pet.id == petId, pet.ownerId == ownerId {
                 MemoryDetailView(momentId: momentId, pet: pet, editing: editing, board: board)
@@ -390,6 +412,7 @@ private enum TimelineLink: Hashable {
     case moment(MomentRoute)
     case pawCheck(Date)
     case weight(UUID)
+    case addPet
 }
 
 private struct TimelineCalendarSheet: View {

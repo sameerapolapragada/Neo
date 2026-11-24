@@ -351,7 +351,8 @@ struct MomentPhotoDraft: Identifiable, Equatable, Sendable {
 @Observable
 final class CreatePetMomentViewModel {
     let ownerId: UUID
-    let petId: UUID
+    private(set) var petId: UUID
+    private(set) var petName: String
     let momentId: UUID
     let isEditing: Bool
     private let pets: any PetRepository
@@ -418,10 +419,12 @@ final class CreatePetMomentViewModel {
         storageCleanup: (any StorageCleaning)? = nil,
         board: MomentBoard? = nil,
         prefill: MomentDraftPrefill? = nil,
+        petName: String = "",
         now: Date = .now
     ) {
         self.ownerId = ownerId
         self.petId = petId
+        self.petName = petName
         self.momentId = UUID()
         self.isEditing = false
         self.pets = pets
@@ -456,10 +459,12 @@ final class CreatePetMomentViewModel {
         moments: any MomentRepository,
         uploader: any MediaUploading,
         storageCleanup: (any StorageCleaning)? = nil,
-        board: MomentBoard? = nil
+        board: MomentBoard? = nil,
+        petName: String = ""
     ) {
         self.ownerId = ownerId
         self.petId = petId
+        self.petName = petName
         self.momentId = moment.id
         self.isEditing = true
         self.pets = pets
@@ -494,6 +499,15 @@ final class CreatePetMomentViewModel {
                 height: item.height
             )
         }
+    }
+
+    /// Keeps the draft text and moves only the save destination. Existing moments stay on their pet.
+    @discardableResult
+    func assignPet(_ pet: Pet) -> Bool {
+        guard !isEditing, pet.ownerId == ownerId, pet.id != petId else { return false }
+        petId = pet.id
+        petName = pet.name
+        return true
     }
 
     func preparePhotos(_ batches: [Data]) {

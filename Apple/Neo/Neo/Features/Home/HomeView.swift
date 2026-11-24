@@ -17,8 +17,17 @@ struct HomeView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: NeoSpacing.lg) {
                     branding
+                    NeoPetSwitcher(
+                        library: library,
+                        media: editing.media,
+                        canSwitch: true,
+                        onSelect: { library.select($0) },
+                        addPet: { createPetForm }
+                    )
                     hero
-                    addPetButton
+                    if !library.pets.isEmpty {
+                        addPetButton
+                    }
                     featureGrid
                     HomeLandscape()
                         .padding(.top, NeoSpacing.sm)
@@ -84,7 +93,7 @@ struct HomeView: View {
         Button {
             path.append(HomeRoute.createPet)
         } label: {
-            Text("+ Add Your Pet")
+            Text(library.pets.isEmpty ? "+ Add Your First Pet" : "+ Add Your Pet")
         }
         .buttonStyle(NeoPrimaryButtonStyle())
         .accessibilityLabel("Add your pet")
@@ -127,6 +136,15 @@ struct HomeView: View {
         }
     }
 
+    private var createPetForm: some View {
+        EditPetProfileView(
+            ownerId: library.ownerId,
+            pet: nil,
+            editing: editing,
+            library: library
+        )
+    }
+
     private func openPawCheck() {
         if library.activePet == nil || editing.wellness == nil {
             path.append(HomeRoute.needPet("Paw Check is saved for a pet. Add a profile first, then you can record how they are feeling."))
@@ -139,15 +157,10 @@ struct HomeView: View {
     private func destination(_ route: HomeRoute) -> some View {
         switch route {
         case .createPet:
-            EditPetProfileView(
-                ownerId: library.ownerId,
-                pet: nil,
-                editing: editing,
-                library: library
-            )
+            createPetForm
         case .pawCheck:
             if let pet = library.activePet, let wellness = editing.wellness {
-                PawCheckView(pet: pet, wellness: wellness)
+                PawCheckView(pet: pet, library: library, editing: editing, wellness: wellness)
             } else {
                 HomeNeedPetView(
                     message: "Paw Check is saved for a pet. Add a profile first, then you can record how they are feeling.",

@@ -69,7 +69,9 @@ struct PetMomentsView: View {
                         petId: moment.petId,
                         editing: editing,
                         moment: moment,
-                        board: board
+                        board: board,
+                        library: library,
+                        petName: library.pets.first { $0.id == moment.petId }?.name ?? ""
                     )
                 }
             }
@@ -108,7 +110,17 @@ struct PetMomentsView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: NeoSpacing.md) {
+        VStack(alignment: .leading, spacing: NeoSpacing.md) {
+            NeoPetSwitcher(
+                library: library,
+                media: editing.media,
+                canSwitch: true,
+                onSelect: { library.select($0) },
+                addPet: {
+                    EditPetProfileView(ownerId: library.ownerId, pet: nil, editing: editing, library: library)
+                }
+            )
+            HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)
                     .font(NeoFont.displayName)
@@ -131,6 +143,7 @@ struct PetMomentsView: View {
                 }
                 .accessibilityLabel("Add moment")
                 .accessibilityIdentifier("addMoment")
+            }
             }
         }
     }
@@ -294,9 +307,9 @@ struct PetMomentsView: View {
     private func destination(_ route: MomentRoute) -> some View {
         switch route {
         case .create(let petId, let ownerId):
-            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board)
+            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, library: library)
         case .prompted(let petId, let ownerId, let prefill):
-            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, prefill: prefill)
+            CreatePetMomentView(ownerId: ownerId, petId: petId, editing: editing, board: board, prefill: prefill, library: library)
         case .detail(let momentId, let petId, let ownerId):
             if let pet = library.activePet, pet.id == petId, pet.ownerId == ownerId {
                 MemoryDetailView(momentId: momentId, pet: pet, editing: editing, board: board)
@@ -703,8 +716,11 @@ private struct MomentCardSkeleton: View {
 }
 
 struct CreatePetMomentView: View {
+    var library: PetLibrary?
     @State private var viewModel: CreatePetMomentViewModel
     @State private var confirmingCancel = false
+    @State private var pendingPet: Pet?
+    private let editing: ProfileEditingDependencies
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -714,8 +730,12 @@ struct CreatePetMomentView: View {
         moment: PetMoment? = nil,
         photoURLs: [UUID: URL] = [:],
         board: MomentBoard? = nil,
-        prefill: MomentDraftPrefill? = nil
+        prefill: MomentDraftPrefill? = nil,
+        library: PetLibrary? = nil,
+        petName: String = ""
     ) {
+        self.library = library
+        self.editing = editing
         let model: CreatePetMomentViewModel
         if let moment {
             model = CreatePetMomentViewModel(
@@ -727,7 +747,8 @@ struct CreatePetMomentView: View {
                 moments: editing.moments,
                 uploader: editing.uploader,
                 storageCleanup: editing.storageCleanup,
-                board: board
+                board: board,
+                petName: petName
             )
         } else {
             model = CreatePetMomentViewModel(
@@ -738,7 +759,8 @@ struct CreatePetMomentView: View {
                 uploader: editing.uploader,
                 storageCleanup: editing.storageCleanup,
                 board: board,
-                prefill: prefill
+                prefill: prefill,
+                petName: petName
             )
         }
         _viewModel = State(initialValue: model)
@@ -748,6 +770,24 @@ struct CreatePetMomentView: View {
         @Bindable var viewModel = viewModel
         ScrollView {
             VStack(alignment: .leading, spacing: NeoSpacing.lg) {
+                if let library {
+                    NeoPetSwitcher(
+                        library: library,
+                        media: editing.media,
+                        displayedPet: library.pets.first { $0.id == viewModel.petId },
+                        canSwitch: !viewModel.isEditing && library.pets.count > 1,
+                        onSelect: choosePet,
+                        addPet: {
+                            EditPetProfileView(
+                                ownerId: library.ownerId,
+                                pet: nil,
+                                editing: editing,
+                                library: library
+                            )
+                        }
+                    )
+                }
+                SavingForLabel(name: savingName)
                 PhotoPickerGrid(
                     photos: viewModel.photos,
                     canAddMore: viewModel.canAddPhoto,
@@ -790,6 +830,7 @@ struct CreatePetMomentView: View {
         .background(NeoColor.white.ignoresSafeArea())
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: NeoSpacing.xs) {
+                SavingForLabel(name: savingName)
                 if let progress = viewModel.progressLabel {
                     Text(progress)
                         .font(NeoFont.caption)
@@ -830,6 +871,42 @@ struct CreatePetMomentView: View {
         .onChange(of: viewModel.didSave) { _, saved in
             if saved { dismiss() }
         }
+        .confirmationDialog(
+            "Switch pet?",
+            isPresented: Binding(
+                get: { pendingPet != nil },
+                set: { if !$0 { pendingPet = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Switch to \(pendingPet?.name ?? "the other pet")") {
+                guard let pet = pendingPet else { return }
+                pendingPet = nil
+                confirmPet(pet)
+            }
+            Button("Keep \(savingName)", role: .cancel) { pendingPet = nil }
+        } message: {
+            Text("This moment stays with \(savingName) unless you switch. Switching saves it for \(pendingPet?.name ?? "the other pet").")
+        }
+    }
+
+    private var savingName: String {
+        if !viewModel.petName.isEmpty { return viewModel.petName }
+        return library?.pets.first { $0.id == viewModel.petId }?.name ?? "this pet"
+    }
+
+    private func choosePet(_ pet: Pet) {
+        guard pet.id != viewModel.petId, pet.ownerId == viewModel.ownerId else { return }
+        if viewModel.hasUnsavedChanges {
+            pendingPet = pet
+        } else {
+            confirmPet(pet)
+        }
+    }
+
+    private func confirmPet(_ pet: Pet) {
+        guard viewModel.assignPet(pet) else { return }
+        library?.select(pet)
     }
 
     private func requestCancel() {

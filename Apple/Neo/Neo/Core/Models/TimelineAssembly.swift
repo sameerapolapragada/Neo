@@ -86,9 +86,12 @@ enum TimelineAssembly {
         calendar: Calendar = .current
     ) -> [TimelineEvent] {
         guard let pet else { return [] }
-        var events = moments.map { momentEvent($0) }
-        events.append(contentsOf: checks.map { pawEvent($0) })
-        events.append(contentsOf: weightEvents(weights))
+        let ownedMoments = moments.filter { $0.petId == pet.id && $0.ownerId == pet.ownerId }
+        let ownedChecks = checks.filter { $0.petId == pet.id && $0.ownerId == pet.ownerId }
+        let ownedWeights = weights.filter { $0.petId == pet.id && $0.ownerId == pet.ownerId }
+        var events = ownedMoments.map { momentEvent($0) }
+        events.append(contentsOf: ownedChecks.map { pawEvent($0) })
+        events.append(contentsOf: weightEvents(ownedWeights))
         if let birthday = occurred(pet.birthday, now: now, calendar: calendar) {
             events.append(
                 TimelineEvent(
@@ -199,6 +202,9 @@ enum TimelineAssembly {
         }
         if let note = check.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
             parts.append(note)
+        }
+        if check.source == PawCheck.sourceOwnerReported {
+            parts.append("Owner reported")
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }

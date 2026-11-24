@@ -12,6 +12,7 @@ final class PetLibrary {
     private(set) var activePetId: UUID?
     private(set) var isLoading = false
     var loadError: String?
+    private var refreshGeneration = 0
 
     init(ownerId: UUID, repository: any PetRepository, selection: any ActivePetStoring) {
         self.ownerId = ownerId
@@ -28,13 +29,22 @@ final class PetLibrary {
     }
 
     func refresh() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
         isLoading = pets.isEmpty
-        defer { isLoading = false }
+        defer {
+            if generation == refreshGeneration {
+                isLoading = false
+            }
+        }
         do {
-            pets = try await repository.list(ownerId: ownerId)
+            let listed = try await repository.list(ownerId: ownerId)
+            guard generation == refreshGeneration else { return }
+            pets = listed
             restoreSelection()
             loadError = nil
         } catch {
+            guard generation == refreshGeneration else { return }
             loadError = error.localizedDescription
         }
     }

@@ -272,6 +272,7 @@ struct ProfileWeekDetailView: View {
     var pet: Pet
     var counts: ProfileWeekCounts
     var editing: ProfileEditingDependencies
+    var library: PetLibrary
 
     var body: some View {
         ScrollView {
@@ -283,13 +284,13 @@ struct ProfileWeekDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let wellness = editing.wellness {
                     NavigationLink {
-                        PawCheckView(pet: pet, wellness: wellness)
+                        PawCheckView(pet: pet, library: library, editing: editing, wellness: wellness)
                     } label: {
                         Text("Open Paw Check")
                     }
                     .buttonStyle(NeoPrimaryButtonStyle())
                     NavigationLink {
-                        WeightTrackerView(pet: pet, wellness: wellness, profileWeight: pet.weightLabel())
+                        WeightTrackerView(pet: pet, library: library, editing: editing, wellness: wellness, profileWeight: pet.weightLabel())
                     } label: {
                         Text("Open Weight Log")
                     }

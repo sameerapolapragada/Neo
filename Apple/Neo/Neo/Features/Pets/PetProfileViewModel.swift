@@ -78,14 +78,17 @@ final class PetProfileViewModel {
             return
         }
         let generation = board.beginLoad(petId: pet.id, ownerId: pet.ownerId)
-        photoURL = await media.displayURL(for: pet.photoPath)
+        let requestedPet = pet.id
+        let url = await media.displayURL(for: pet.photoPath)
+        guard library.activePet?.id == requestedPet else { return }
+        photoURL = url
         do {
             let loadedMoments = try await moments.list(petId: pet.id, ownerId: pet.ownerId)
-            guard library.activePet?.id == pet.id else { return }
+            guard library.activePet?.id == requestedPet else { return }
             board.replaceFromServer(loadedMoments, petId: pet.id, ownerId: pet.ownerId, generation: generation)
             statsError = nil
         } catch {
-            guard library.activePet?.id == pet.id else { return }
+            guard library.activePet?.id == requestedPet else { return }
             statsError = error.localizedDescription
         }
     }

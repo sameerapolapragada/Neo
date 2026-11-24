@@ -286,6 +286,9 @@ final class AppModel {
     }
 
     private func finishLocalSession() async {
+        if let ownerId {
+            dependencies?.selection.setActivePetId(nil, for: ownerId)
+        }
         ownerId = nil
         library = nil
         await clearPrivateCaches()

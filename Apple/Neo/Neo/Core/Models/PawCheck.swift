@@ -10,9 +10,9 @@ enum PawAppetite: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .normal: "Normal"
-        case .less: "Less than usual"
-        case .more: "More than usual"
+        case .normal: "As usual"
+        case .less: "Eating less"
+        case .more: "Eating more"
         case .unsure: "Not sure"
         }
     }
@@ -33,9 +33,9 @@ enum PawEnergy: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .normal: "Normal"
-        case .lower: "Lower than usual"
-        case .higher: "Higher than usual"
+        case .normal: "As usual"
+        case .lower: "Less active"
+        case .higher: "More active"
         case .unsure: "Not sure"
         }
     }
@@ -59,7 +59,7 @@ enum PawMood: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .playful: "Playful"
         case .relaxed: "Relaxed"
-        case .quiet: "Quiet"
+        case .quiet: "Quieter than usual"
         case .unsettled: "Unsettled"
         case .unsure: "Not sure"
         }
@@ -105,6 +105,16 @@ enum PawObservation: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Time-sensitive owner observations. This does not change the stored value.
+    var isUrgent: Bool {
+        switch self {
+        case .vomiting, .limping:
+            true
+        default:
+            false
+        }
+    }
+
     static func fromStored(_ value: String) -> PawObservation? {
         PawObservation(rawValue: value)
     }
@@ -127,9 +137,23 @@ struct PawCheck: Identifiable, Equatable, Sendable {
     static let noteLimit = 280
     static let sourceOwnerReported = "owner_reported"
     static let veterinarianPrompt = "If this worries you, or it keeps happening, a veterinarian can help. This check-in only saves what you noticed."
+    static let urgentVeterinaryPrompt = "Vomiting or limping can need prompt care from a veterinarian. This check-in only saves what you noticed."
+    static let emptySaveMessage = "Add an answer or a short note before saving."
 
     var mentionsSeriousConcern: Bool {
         observations.contains { $0.isSerious }
+    }
+}
+
+enum PawCheckGuidance: Equatable, Sendable {
+    case concerning
+    case urgent
+
+    var message: String {
+        switch self {
+        case .concerning: PawCheck.veterinarianPrompt
+        case .urgent: PawCheck.urgentVeterinaryPrompt
+        }
     }
 }
 
@@ -163,6 +187,23 @@ enum PawCheckRules {
             kept.append(observation)
         }
         return kept
+    }
+
+    static func hasMeaningfulContent(
+        appetite: PawAppetite?,
+        energy: PawEnergy?,
+        mood: PawMood?,
+        observations: [PawObservation],
+        note: String
+    ) -> Bool {
+        appetite != nil || energy != nil || mood != nil || !sanitized(observations).isEmpty || self.note(from: note) != nil
+    }
+
+    static func guidance(for observations: [PawObservation]) -> PawCheckGuidance? {
+        let current = sanitized(observations)
+        if current.contains(where: \.isUrgent) { return .urgent }
+        if current.contains(where: \.isSerious) { return .concerning }
+        return nil
     }
 
     static func sameDay(_ checks: [PawCheck], petId: UUID, ownerId: UUID, day: Date, calendar: Calendar = .current) -> PawCheck? {

@@ -3,13 +3,14 @@ import SwiftUI
 
 struct PetCareLinks: View {
     var pet: Pet
+    var library: PetLibrary
     var editing: ProfileEditingDependencies
 
     var body: some View {
         VStack(alignment: .leading, spacing: NeoSpacing.sm) {
             if let wellness = editing.wellness {
                 NavigationLink {
-                    PawCheckView(pet: pet, wellness: wellness)
+                    PawCheckView(pet: pet, library: library, editing: editing, wellness: wellness)
                 } label: {
                     careRow(
                         systemImage: "sun.max",
@@ -19,7 +20,7 @@ struct PetCareLinks: View {
                 }
                 .accessibilityIdentifier("openPawCheck")
                 NavigationLink {
-                    WeightTrackerView(pet: pet, wellness: wellness, profileWeight: pet.weightLabel())
+                    WeightTrackerView(pet: pet, library: library, editing: editing, wellness: wellness, profileWeight: pet.weightLabel())
                 } label: {
                     careRow(
                         systemImage: "scalemass",
@@ -63,7 +64,7 @@ struct PetCareLinks: View {
 @MainActor
 @Observable
 final class PawCheckViewModel {
-    let pet: Pet
+    private(set) var pet: Pet
     private let wellness: any PetWellnessRepository
 
     var date = Date()
@@ -74,9 +75,16 @@ final class PawCheckViewModel {
     var note = ""
     private(set) var history: [PawCheck] = []
     private(set) var isSaving = false
+    private(set) var formRevision = 0
     var errorMessage: String?
     private var editingId: UUID?
     private var createdAt = Date()
+    private var baselineAppetite: PawAppetite?
+    private var baselineEnergy: PawEnergy?
+    private var baselineMood: PawMood?
+    private var baselineObservations: [PawObservation] = []
+    private var baselineNote = ""
+    private var loadGeneration = 0
 
     init(pet: Pet, wellness: any PetWellnessRepository, now: Date = .now) {
         self.pet = pet
@@ -84,16 +92,36 @@ final class PawCheckViewModel {
         self.date = now
     }
 
-    var checkedToday: Bool {
-        PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: Date()) != nil
+    var canSave: Bool {
+        PawCheckRules.hasMeaningfulContent(
+            appetite: appetite,
+            energy: energy,
+            mood: mood,
+            observations: observations,
+            note: note
+        )
+    }
+
+    var isDirty: Bool {
+        appetite != baselineAppetite
+            || energy != baselineEnergy
+            || mood != baselineMood
+            || observations != baselineObservations
+            || note != baselineNote
     }
 
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let pet = self.pet
         do {
-            history = try await wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
+            let loaded = try await wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
+            guard generation == loadGeneration, self.pet.id == pet.id else { return }
+            history = loaded
             apply(PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: date))
             errorMessage = nil
         } catch {
+            guard generation == loadGeneration, self.pet.id == pet.id else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -107,10 +135,23 @@ final class PawCheckViewModel {
         observations = PawCheckRules.observations(selecting: observation, in: observations)
     }
 
+    /// Moves this open check-in to another pet owned by the same account and reloads that pet's day.
+    func adopt(_ pet: Pet) async {
+        guard pet.ownerId == self.pet.ownerId, pet.id != self.pet.id else { return }
+        self.pet = pet
+        editingId = nil
+        await load()
+    }
+
     func save() async {
         guard !isSaving else { return }
+        guard canSave else {
+            errorMessage = PawCheck.emptySaveMessage
+            return
+        }
         isSaving = true
         defer { isSaving = false }
+        let pet = self.pet
         let now = Date()
         let check = PawCheck(
             id: editingId ?? UUID(),
@@ -128,11 +169,14 @@ final class PawCheckViewModel {
         )
         do {
             let saved = try await wellness.save(check, pet: pet)
+            guard self.pet.id == pet.id else { return }
             editingId = saved.id
             createdAt = saved.createdAt
             history = try await wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
+            apply(PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: date))
             errorMessage = nil
         } catch {
+            guard self.pet.id == pet.id else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -145,156 +189,262 @@ final class PawCheckViewModel {
         mood = check?.mood
         observations = check?.observations ?? []
         note = check?.note ?? ""
+        baselineAppetite = appetite
+        baselineEnergy = energy
+        baselineMood = mood
+        baselineObservations = observations
+        baselineNote = note
+        formRevision += 1
     }
 }
 
 struct PawCheckView: View {
+    var library: PetLibrary
+    var editing: ProfileEditingDependencies
     @State private var viewModel: PawCheckViewModel
+    @State private var unusualExpanded = false
+    @State private var pendingPet: Pet?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(pet: Pet, wellness: any PetWellnessRepository, focusDate: Date? = nil) {
+    init(
+        pet: Pet,
+        library: PetLibrary,
+        editing: ProfileEditingDependencies,
+        wellness: any PetWellnessRepository,
+        focusDate: Date? = nil
+    ) {
+        self.library = library
+        self.editing = editing
         _viewModel = State(initialValue: PawCheckViewModel(pet: pet, wellness: wellness, now: focusDate ?? .now))
     }
 
     var body: some View {
         @Bindable var viewModel = viewModel
         ScreenScaffold {
+            NeoPetSwitcher(
+                library: library,
+                media: editing.media,
+                displayedPet: viewModel.pet,
+                canSwitch: library.pets.count > 1,
+                onSelect: choose,
+                addPet: { addPetForm }
+            )
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
-                Text("How is \(viewModel.pet.name) feeling today?")
+                Text("How is \(viewModel.pet.name) today?")
                     .font(NeoFont.sectionTitle)
                     .foregroundStyle(NeoColor.espresso)
-                Text(viewModel.checkedToday ? "Checked today. You can still correct it." : "Nothing is required. Skip any question.")
-                    .font(NeoFont.body)
-                    .foregroundStyle(NeoColor.warmBrown)
+                    .fixedSize(horizontal: false, vertical: true)
+                DatePicker(
+                    "Date",
+                    selection: Binding(
+                        get: { viewModel.date },
+                        set: { viewModel.select(date: $0) }
+                    ),
+                    displayedComponents: .date
+                )
+                .datePickerStyle(.compact)
+                .labelsHidden()
+                .tint(NeoColor.espresso)
+                .accessibilityLabel("Check-in date")
             }
-            DatePicker(
-                "Date",
-                selection: Binding(
-                    get: { viewModel.date },
-                    set: { viewModel.select(date: $0) }
-                ),
-                displayedComponents: .date
-            )
-            .tint(NeoColor.espresso)
-            choiceSection("Appetite") {
-                ForEach(PawAppetite.allCases) { choice in
-                    choiceChip(choice.title, selected: viewModel.appetite == choice) {
-                        viewModel.appetite = viewModel.appetite == choice ? nil : choice
+            choiceSection("Appetite", choices: PawAppetite.allCases, selected: viewModel.appetite) { choice in
+                viewModel.appetite = viewModel.appetite == choice ? nil : choice
+            }
+            choiceSection("Energy", choices: PawEnergy.allCases, selected: viewModel.energy) { choice in
+                viewModel.energy = viewModel.energy == choice ? nil : choice
+            }
+            choiceSection("Mood & behavior", choices: PawMood.allCases, selected: viewModel.mood) { choice in
+                viewModel.mood = viewModel.mood == choice ? nil : choice
+            }
+            DisclosureGroup(isExpanded: $unusualExpanded) {
+                LazyVGrid(columns: choiceColumns, spacing: NeoSpacing.sm) {
+                    ForEach(PawObservation.allCases) { observation in
+                        observationChip(observation)
                     }
                 }
-            }
-            choiceSection("Energy") {
-                ForEach(PawEnergy.allCases) { choice in
-                    choiceChip(choice.title, selected: viewModel.energy == choice) {
-                        viewModel.energy = viewModel.energy == choice ? nil : choice
-                    }
+                .padding(.top, NeoSpacing.sm)
+                if let guidance = PawCheckRules.guidance(for: viewModel.observations) {
+                    Text(guidance.message)
+                        .font(NeoFont.callout)
+                        .foregroundStyle(NeoColor.espresso)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(NeoSpacing.md)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(NeoColor.subtleBeige)
+                        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous))
+                        .accessibilityLabel(guidance == .urgent ? "Urgent veterinary guidance" : "Veterinary guidance")
                 }
-            }
-            choiceSection("Mood or behavior") {
-                ForEach(PawMood.allCases) { choice in
-                    choiceChip(choice.title, selected: viewModel.mood == choice) {
-                        viewModel.mood = viewModel.mood == choice ? nil : choice
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+                EditProfileTextField(
+                    systemImage: "text.quote",
+                    title: "Note",
+                    text: $viewModel.note,
+                    axis: .vertical,
+                    footer: "\(min(viewModel.note.count, PawCheck.noteLimit))/\(PawCheck.noteLimit)",
+                    identifier: "pawCheckNote"
+                )
+            } label: {
                 Text("Anything unusual?")
                     .font(NeoFont.cardTitle)
                     .foregroundStyle(NeoColor.espresso)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: NeoSpacing.sm)], spacing: NeoSpacing.sm) {
-                    ForEach(PawObservation.allCases) { observation in
-                        let selected = viewModel.observations.contains(observation)
-                        Button(observation.title) { viewModel.toggle(observation) }
-                            .buttonStyle(.plain)
-                            .font(NeoFont.caption.weight(.semibold))
-                            .foregroundStyle(selected ? NeoColor.white : NeoColor.espresso)
-                            .padding(.horizontal, NeoSpacing.md)
-                            .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget)
-                            .background(selected ? NeoColor.espresso : NeoColor.white)
-                            .clipShape(Capsule())
-                    }
-                }
+                    .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget, alignment: .leading)
             }
-            if viewModel.observations.contains(where: \.isSerious) {
-                Text(PawCheck.veterinarianPrompt)
-                    .font(NeoFont.callout)
-                    .foregroundStyle(NeoColor.espresso)
-                    .padding(NeoSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(NeoColor.subtleBeige)
-                    .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous))
-            }
-            EditProfileTextField(
-                systemImage: "text.quote",
-                title: "Note",
-                text: $viewModel.note,
-                axis: .vertical,
-                footer: "\(min(viewModel.note.count, PawCheck.noteLimit))/\(PawCheck.noteLimit)",
-                identifier: "pawCheckNote"
-            )
-            Text("This is your observation. Neo does not decide whether \(viewModel.pet.name) is well.")
-                .font(NeoFont.caption)
-                .foregroundStyle(NeoColor.warmBrown)
-            Button(viewModel.isSaving ? "Saving" : "Save check-in") {
+            .tint(NeoColor.espresso)
+            SavingForLabel(name: viewModel.pet.name)
+            Button(viewModel.isSaving ? "Saving" : "Save Paw Check") {
                 Task { await viewModel.save() }
             }
             .buttonStyle(NeoPrimaryButtonStyle())
-            .disabled(viewModel.isSaving)
+            .disabled(viewModel.isSaving || !viewModel.canSave)
             .accessibilityIdentifier("savePawCheck")
+            if !viewModel.canSave {
+                Text(PawCheck.emptySaveMessage)
+                    .font(NeoFont.caption)
+                    .foregroundStyle(NeoColor.warmBrown)
+            }
             InlineErrorText(message: viewModel.errorMessage)
             if !viewModel.history.isEmpty {
-                Text("Recent check-ins")
-                    .font(NeoFont.cardTitle)
-                    .foregroundStyle(NeoColor.espresso)
-                ForEach(viewModel.history) { check in
-                    Button {
-                        viewModel.select(date: check.observationDate)
-                    } label: {
-                        HStack {
-                            Text(check.observationDate.formatted(date: .abbreviated, time: .omitted))
-                            Spacer()
-                            Text(check.mood?.title ?? check.appetite?.title ?? "Saved")
+                DisclosureGroup("Earlier check-ins") {
+                    ForEach(viewModel.history) { check in
+                        Button {
+                            viewModel.select(date: check.observationDate)
+                        } label: {
+                            HStack {
+                                Text(check.observationDate.formatted(date: .abbreviated, time: .omitted))
+                                Spacer()
+                                Text(historySummary(check))
+                                    .lineLimit(1)
+                            }
+                            .font(NeoFont.body)
+                            .foregroundStyle(NeoColor.black)
+                            .frame(minHeight: NeoSpacing.minTapTarget)
                         }
-                        .font(NeoFont.body)
-                        .foregroundStyle(NeoColor.black)
-                        .frame(minHeight: NeoSpacing.minTapTarget)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Owner-reported check-in \(check.observationDate.formatted(date: .abbreviated, time: .omitted))")
                     }
-                    .buttonStyle(.plain)
                 }
+                .font(NeoFont.cardTitle)
+                .foregroundStyle(NeoColor.espresso)
+                .tint(NeoColor.espresso)
             }
         }
         .navigationTitle("Paw Check")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
+        .onChange(of: viewModel.formRevision) { _, _ in
+            if !viewModel.observations.isEmpty || !viewModel.note.isEmpty {
+                unusualExpanded = true
+            }
+        }
+        .confirmationDialog(
+            "Switch pet?",
+            isPresented: Binding(
+                get: { pendingPet != nil },
+                set: { if !$0 { pendingPet = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Switch to \(pendingPet?.name ?? "the other pet")") {
+                guard let pet = pendingPet else { return }
+                pendingPet = nil
+                confirmSwitch(to: pet)
+            }
+            Button("Keep \(viewModel.pet.name)", role: .cancel) { pendingPet = nil }
+        } message: {
+            Text("This Paw Check stays with \(viewModel.pet.name) unless you switch. Switching opens \(pendingPet?.name ?? "the other pet")'s check-in and clears these answers.")
+        }
     }
 
-    private func choiceSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private var addPetForm: some View {
+        EditPetProfileView(
+            ownerId: library.ownerId,
+            pet: nil,
+            editing: editing,
+            library: library
+        )
+    }
+
+    private var choiceColumns: [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible())]
+            : [GridItem(.adaptive(minimum: 148), spacing: NeoSpacing.sm)]
+    }
+
+    private func choose(_ pet: Pet) {
+        guard pet.ownerId == viewModel.pet.ownerId, pet.id != viewModel.pet.id else { return }
+        if viewModel.isDirty {
+            pendingPet = pet
+        } else {
+            confirmSwitch(to: pet)
+        }
+    }
+
+    private func confirmSwitch(to pet: Pet) {
+        library.select(pet)
+        Task { await viewModel.adopt(pet) }
+    }
+
+    private func historySummary(_ check: PawCheck) -> String {
+        check.mood?.title ?? check.appetite?.title ?? check.energy?.title ?? "Saved"
+    }
+
+    private func choiceSection<Choice: Identifiable & Equatable & PawChoice>(
+        _ title: String,
+        choices: [Choice],
+        selected: Choice?,
+        choose: @escaping (Choice) -> Void
+    ) -> some View {
         VStack(alignment: .leading, spacing: NeoSpacing.sm) {
             Text(title)
-                .font(NeoFont.cardTitle)
-                .foregroundStyle(NeoColor.espresso)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: NeoSpacing.sm)], spacing: NeoSpacing.sm) {
-                content()
+                .font(NeoFont.caption.weight(.semibold))
+                .foregroundStyle(NeoColor.warmBrown)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: choiceColumns, spacing: NeoSpacing.sm) {
+                ForEach(choices) { choice in
+                    let isSelected = selected == choice
+                    Button(choice.title) {
+                        choose(choice)
+                    }
+                    .buttonStyle(.plain)
+                    .font(NeoFont.caption.weight(.semibold))
+                    .foregroundStyle(isSelected ? NeoColor.white : NeoColor.espresso)
+                    .padding(.horizontal, NeoSpacing.sm)
+                    .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget)
+                    .background(isSelected ? NeoColor.espresso : NeoColor.white)
+                    .clipShape(Capsule())
+                    .accessibilityLabel("\(title), \(choice.title)")
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
             }
         }
     }
 
-    private func choiceChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
+    private func observationChip(_ observation: PawObservation) -> some View {
+        let selected = viewModel.observations.contains(observation)
+        return Button(observation.title) { viewModel.toggle(observation) }
             .buttonStyle(.plain)
             .font(NeoFont.caption.weight(.semibold))
             .foregroundStyle(selected ? NeoColor.white : NeoColor.espresso)
-            .padding(.horizontal, NeoSpacing.sm)
+            .padding(.horizontal, NeoSpacing.md)
             .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget)
-            .background(selected ? NeoColor.warmBrown : NeoColor.white)
+            .background(selected ? NeoColor.espresso : NeoColor.white)
             .clipShape(Capsule())
+            .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+private protocol PawChoice {
+    var title: String { get }
+}
+
+extension PawAppetite: PawChoice {}
+extension PawEnergy: PawChoice {}
+extension PawMood: PawChoice {}
 
 @MainActor
 @Observable
 final class WeightTrackerViewModel {
-    let pet: Pet
-    let profileWeight: String
+    private(set) var pet: Pet
+    private(set) var profileWeight: String
     private let wellness: any PetWellnessRepository
 
     private(set) var entries: [WeightEntry] = []
@@ -307,6 +457,11 @@ final class WeightTrackerViewModel {
     private var editingCreatedAt = Date()
     var errorMessage: String?
     private(set) var isSaving = false
+    private var loadGeneration = 0
+
+    var isDirty: Bool {
+        !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     init(pet: Pet, wellness: any PetWellnessRepository, profileWeight: String) {
         self.pet = pet
@@ -321,12 +476,30 @@ final class WeightTrackerViewModel {
     var chartPoints: [WeightChartPoint] { WeightLog.chart(entries, displayUnit: displayUnit) }
 
     func load() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let pet = self.pet
         do {
-            entries = try await wellness.weightEntries(petId: pet.id, ownerId: pet.ownerId)
+            let loaded = try await wellness.weightEntries(petId: pet.id, ownerId: pet.ownerId)
+            guard generation == loadGeneration, self.pet.id == pet.id else { return }
+            entries = loaded
             errorMessage = nil
         } catch {
+            guard generation == loadGeneration, self.pet.id == pet.id else { return }
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Opens another pet's weight log without carrying this draft across.
+    func adopt(_ pet: Pet) async {
+        guard pet.ownerId == self.pet.ownerId, pet.id != self.pet.id else { return }
+        self.pet = pet
+        profileWeight = pet.weightLabel()
+        displayUnit = pet.weightUnit
+        beginNew()
+        isEditing = false
+        draftText = ""
+        await load()
     }
 
     func beginNew() {
@@ -356,6 +529,7 @@ final class WeightTrackerViewModel {
         }
         isSaving = true
         defer { isSaving = false }
+        let pet = self.pet
         let entry = WeightEntry(
             id: editingId ?? UUID(),
             ownerId: pet.ownerId,
@@ -369,9 +543,11 @@ final class WeightTrackerViewModel {
         )
         do {
             _ = try await wellness.save(entry, pet: pet)
+            guard self.pet.id == pet.id else { return }
             isEditing = false
             await load()
         } catch {
+            guard self.pet.id == pet.id else { return }
             errorMessage = error.localizedDescription
         }
     }
@@ -387,10 +563,22 @@ final class WeightTrackerViewModel {
 }
 
 struct WeightTrackerView: View {
+    var library: PetLibrary
+    var editing: ProfileEditingDependencies
     @State private var viewModel: WeightTrackerViewModel
+    @State private var pendingPet: Pet?
     private var focusEntryID: UUID?
 
-    init(pet: Pet, wellness: any PetWellnessRepository, profileWeight: String, focusEntryID: UUID? = nil) {
+    init(
+        pet: Pet,
+        library: PetLibrary,
+        editing: ProfileEditingDependencies,
+        wellness: any PetWellnessRepository,
+        profileWeight: String,
+        focusEntryID: UUID? = nil
+    ) {
+        self.library = library
+        self.editing = editing
         _viewModel = State(initialValue: WeightTrackerViewModel(pet: pet, wellness: wellness, profileWeight: profileWeight))
         self.focusEntryID = focusEntryID
     }
@@ -398,6 +586,22 @@ struct WeightTrackerView: View {
     var body: some View {
         @Bindable var viewModel = viewModel
         ScreenScaffold {
+            NeoPetSwitcher(
+                library: library,
+                media: editing.media,
+                displayedPet: viewModel.pet,
+                canSwitch: library.pets.count > 1,
+                onSelect: choose,
+                addPet: {
+                    EditPetProfileView(
+                        ownerId: library.ownerId,
+                        pet: nil,
+                        editing: editing,
+                        library: library
+                    )
+                }
+            )
+            SavingForLabel(name: viewModel.pet.name)
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text("Logged weight")
                     .font(NeoFont.caption.weight(.semibold))
@@ -483,5 +687,36 @@ struct WeightTrackerView: View {
                 viewModel.beginEdit(entry)
             }
         }
+        .confirmationDialog(
+            "Switch pet?",
+            isPresented: Binding(
+                get: { pendingPet != nil },
+                set: { if !$0 { pendingPet = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Switch to \(pendingPet?.name ?? "the other pet")") {
+                guard let pet = pendingPet else { return }
+                pendingPet = nil
+                confirmSwitch(to: pet)
+            }
+            Button("Keep \(viewModel.pet.name)", role: .cancel) { pendingPet = nil }
+        } message: {
+            Text("This weight stays with \(viewModel.pet.name) unless you switch. Switching opens \(pendingPet?.name ?? "the other pet")'s weight log and clears this entry.")
+        }
+    }
+
+    private func choose(_ pet: Pet) {
+        guard pet.ownerId == viewModel.pet.ownerId, pet.id != viewModel.pet.id else { return }
+        if viewModel.isDirty {
+            pendingPet = pet
+        } else {
+            confirmSwitch(to: pet)
+        }
+    }
+
+    private func confirmSwitch(to pet: Pet) {
+        library.select(pet)
+        Task { await viewModel.adopt(pet) }
     }
 }
