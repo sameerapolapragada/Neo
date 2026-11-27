@@ -20,6 +20,7 @@ final class PetProfileViewModel {
 
     private(set) var state: ProfileScreenState = .loading
     private(set) var photoURL: URL?
+    private var photoPetId: UUID?
     private(set) var isDeleting = false
     private(set) var isConfirmingDelete = false
     var statsError: String?
@@ -71,17 +72,29 @@ final class PetProfileViewModel {
         library.select(pet)
     }
 
+    func prepareForPetChange() {
+        photoURL = nil
+        photoPetId = nil
+        board.activate(petId: library.activePet?.id, ownerId: library.activePet?.ownerId)
+    }
+
     func loadDetails() async {
         guard let pet = library.activePet else {
             board.activate(petId: nil, ownerId: nil)
             photoURL = nil
+            photoPetId = nil
             return
         }
         let generation = board.beginLoad(petId: pet.id, ownerId: pet.ownerId)
         let requestedPet = pet.id
+        if photoPetId != requestedPet {
+            photoURL = nil
+            photoPetId = nil
+        }
         let url = await media.displayURL(for: pet.photoPath)
         guard library.activePet?.id == requestedPet else { return }
         photoURL = url
+        photoPetId = requestedPet
         do {
             let loadedMoments = try await moments.list(petId: pet.id, ownerId: pet.ownerId)
             guard library.activePet?.id == requestedPet else { return }
@@ -118,6 +131,7 @@ final class PetProfileViewModel {
             deleteError = nil
             if library.activePet == nil {
                 photoURL = nil
+                photoPetId = nil
                 state = library.pets.isEmpty ? .empty : .loaded
             } else {
                 await loadDetails()

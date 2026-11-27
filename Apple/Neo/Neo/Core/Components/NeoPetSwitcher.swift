@@ -1,5 +1,28 @@
 import SwiftUI
 
+struct PetCreationNotice: View {
+    var library: PetLibrary
+
+    var body: some View {
+        if let notice = library.creationNotice {
+            Button {
+                library.dismissCreationNotice()
+            } label: {
+                Text(notice)
+                    .font(NeoFont.callout.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(NeoSpacing.md)
+                    .background(NeoColor.sage)
+                    .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("petCreationNotice")
+            .accessibilityHint("Dismisses the confirmation")
+        }
+    }
+}
+
 struct SavingForLabel: View {
     var name: String
 
@@ -63,7 +86,9 @@ struct NeoPetSwitcher<AddPet: View>: View {
 
     private var shown: Pet? { displayedPet ?? library.activePet }
 
-    private var opensSheet: Bool { canSwitch && library.pets.count > 1 }
+    private var opensSheet: Bool {
+        PetSwitcherAccess.opensMenu(canSwitch: canSwitch, petCount: library.pets.count)
+    }
 
     var body: some View {
         Group {
@@ -95,7 +120,7 @@ struct NeoPetSwitcher<AddPet: View>: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(NeoColor.espresso)
                     .lineLimit(1)
-                Text(pet.species.rawValue)
+                Text(detail(for: pet))
                     .font(NeoFont.caption)
                     .foregroundStyle(NeoColor.warmBrown)
                     .lineLimit(1)
@@ -122,12 +147,12 @@ struct NeoPetSwitcher<AddPet: View>: View {
                     content
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(pet.name), \(pet.species.rawValue). Switch pet")
+                .accessibilityLabel("\(pet.name), \(detail(for: pet)). Switch pet")
                 .accessibilityIdentifier("petSwitcher")
             } else {
                 content
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(pet.name), \(pet.species.rawValue). Selected pet")
+                    .accessibilityLabel("\(pet.name), \(detail(for: pet)). Selected pet")
                     .accessibilityIdentifier("selectedPet")
             }
         }
@@ -147,7 +172,7 @@ struct NeoPetSwitcher<AddPet: View>: View {
                                 Text(pet.name)
                                     .font(NeoFont.cardTitle)
                                     .foregroundStyle(NeoColor.espresso)
-                                Text(pet.species.rawValue)
+                                Text(detail(for: pet))
                                     .font(NeoFont.caption)
                                     .foregroundStyle(NeoColor.warmBrown)
                             }
@@ -162,7 +187,7 @@ struct NeoPetSwitcher<AddPet: View>: View {
                         .frame(minHeight: NeoSpacing.minTapTarget)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(pet.name), \(pet.species.rawValue)")
+                    .accessibilityLabel("\(pet.name), \(detail(for: pet))")
                 }
                 NavigationLink(destination: addPet) {
                     Label("Add Another Pet", systemImage: "plus")
@@ -174,7 +199,18 @@ struct NeoPetSwitcher<AddPet: View>: View {
             }
             .navigationTitle("Your pets")
             .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .top) {
+                if library.creationNotice != nil {
+                    PetCreationNotice(library: library)
+                        .padding(.horizontal, NeoSpacing.screenMargin)
+                        .padding(.top, NeoSpacing.sm)
+                }
+            }
         }
+    }
+
+    private func detail(for pet: Pet) -> String {
+        PetSwitcherAccess.detail(breed: pet.breed, species: pet.species.rawValue)
     }
 
     private func loadAvatars() async {

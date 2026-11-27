@@ -132,6 +132,22 @@ final class MemoryTimelineViewModel {
         TimelineDateFormatting.fullDate(moment.momentDate, calendar: calendar)
     }
 
+    func prepareDisplay(for petId: UUID?) {
+        guard loadedPetID != petId else { return }
+        moments = []
+        years = []
+        events = []
+        pawChecks = []
+        weightEntries = []
+        coverURLs = [:]
+        nextCursor = nil
+        canLoadMore = false
+        timelinePet = nil
+        didLoad = false
+        loadError = nil
+        isLoading = petId != nil
+    }
+
     func load(pet: Pet?) async {
         loadGeneration += 1
         let generation = loadGeneration

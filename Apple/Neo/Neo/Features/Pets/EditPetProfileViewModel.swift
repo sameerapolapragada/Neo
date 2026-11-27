@@ -97,6 +97,8 @@ final class EditPetProfileViewModel {
 
     var isNew: Bool { preservedCreatedAt == nil }
 
+    var libraryShowsFirstPetWelcome: Bool { library.showingFirstPetWelcome }
+
     var hasUnsavedChanges: Bool { currentDraft() != baseline }
 
     var speciesChoices: [Species] {
@@ -209,8 +211,9 @@ final class EditPetProfileViewModel {
         }
 
         do {
+            let creating = isNew
             let saved = try await pets.upsert(makePet(species: species, photoPath: photoPath))
-            library.noteSaved(saved)
+            library.noteSaved(saved, created: creating)
             apply(saved)
             photoJPEG = nil
             captureBaseline()

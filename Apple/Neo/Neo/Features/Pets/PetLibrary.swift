@@ -1,23 +1,42 @@
 import Foundation
 import Observation
 
+enum PetInventoryPhase: Equatable {
+    case loading
+    case loaded
+    case failed
+}
+
 @MainActor
 @Observable
 final class PetLibrary {
     private let repository: any PetRepository
     private let selection: any ActivePetStoring
+    private let defaults: UserDefaults
     let ownerId: UUID
 
     private(set) var pets: [Pet] = []
     private(set) var activePetId: UUID?
-    private(set) var isLoading = false
+    private(set) var phase: PetInventoryPhase = .loading
     var loadError: String?
+    /// Set after the first pet is created, until the welcome confirmation is dismissed.
+    var showingFirstPetWelcome = false
+    /// Lightweight confirmation after an additional pet is created.
+    var creationNotice: String?
     private var refreshGeneration = 0
 
-    init(ownerId: UUID, repository: any PetRepository, selection: any ActivePetStoring) {
+    var isLoading: Bool { phase == .loading }
+
+    init(
+        ownerId: UUID,
+        repository: any PetRepository,
+        selection: any ActivePetStoring,
+        defaults: UserDefaults = .standard
+    ) {
         self.ownerId = ownerId
         self.repository = repository
         self.selection = selection
+        self.defaults = defaults
         self.activePetId = selection.activePetId(for: ownerId)
     }
 
@@ -31,11 +50,9 @@ final class PetLibrary {
     func refresh() async {
         refreshGeneration += 1
         let generation = refreshGeneration
-        isLoading = pets.isEmpty
-        defer {
-            if generation == refreshGeneration {
-                isLoading = false
-            }
+        if pets.isEmpty {
+            phase = .loading
+            loadError = nil
         }
         do {
             let listed = try await repository.list(ownerId: ownerId)
@@ -43,9 +60,16 @@ final class PetLibrary {
             pets = listed
             restoreSelection()
             loadError = nil
+            phase = .loaded
+            if !pets.isEmpty && !showingFirstPetWelcome {
+                OnboardingCompletion.markComplete(for: ownerId, defaults: defaults)
+            }
         } catch {
             guard generation == refreshGeneration else { return }
             loadError = error.localizedDescription
+            if pets.isEmpty {
+                phase = .failed
+            }
         }
     }
 
@@ -60,16 +84,49 @@ final class PetLibrary {
         if activePetId == id {
             restoreSelection()
         }
+        if pets.isEmpty {
+            phase = .loaded
+            loadError = nil
+            showingFirstPetWelcome = false
+        }
     }
 
-    func noteSaved(_ pet: Pet) {
+    func noteSaved(_ pet: Pet, created: Bool = false) {
         guard pet.ownerId == ownerId else { return }
+        let wasEmpty = pets.isEmpty
         if let index = pets.firstIndex(where: { $0.id == pet.id }) {
             pets[index] = pet
         } else {
             pets.insert(pet, at: 0)
         }
+        phase = .loaded
+        loadError = nil
         select(pet)
+        guard created else { return }
+        if wasEmpty && !OnboardingCompletion.isComplete(for: ownerId, defaults: defaults) {
+            showingFirstPetWelcome = true
+            creationNotice = nil
+        } else {
+            creationNotice = "\(pet.name) is ready."
+        }
+    }
+
+    func finishFirstPetWelcome() {
+        OnboardingCompletion.markComplete(for: ownerId, defaults: defaults)
+        showingFirstPetWelcome = false
+    }
+
+    func dismissCreationNotice() {
+        creationNotice = nil
+    }
+
+    var route: AuthenticatedRoute {
+        AuthenticatedRouter.route(
+            phase: phase,
+            petCount: pets.count,
+            onboardingComplete: OnboardingCompletion.isComplete(for: ownerId, defaults: defaults),
+            showingFirstPetWelcome: showingFirstPetWelcome
+        )
     }
 
     private func restoreSelection() {

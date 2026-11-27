@@ -39,6 +39,8 @@ struct PetProfileView: View {
             await refreshWeek()
         }
         .onChange(of: library.activePet?.id) { _, _ in
+            weekCounts = ProfileWeekCounts()
+            viewModel.prepareForPetChange()
             Task {
                 await viewModel.loadDetails()
                 await refreshWeek()
@@ -136,6 +138,7 @@ struct PetProfileView: View {
                 onSelect: { viewModel.select($0) },
                 addPet: { editDestination(pet: nil) }
             )
+            PetCreationNotice(library: library)
             profileTitle(pet)
         }
     }

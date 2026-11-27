@@ -21,13 +21,13 @@ struct RootView: View {
                     title: "This key cannot be used",
                     message: "That value is a service-role key. It bypasses row security, so Neo will not start with it. Replace it with the anon or publishable key."
                 )
-            case .signedOut, .confirmEmail:
+            case .signedOut:
                 SignInView(viewModel: signIn, app: app)
             case .chooseNewPassword:
                 ResetPasswordView(app: app)
             case .ready:
                 if let library = app.library, let dependencies = app.dependencies {
-                    MainTabView(app: app, library: library, dependencies: dependencies)
+                    AuthenticatedExperience(app: app, library: library, dependencies: dependencies)
                 } else {
                     ProgressView("Opening your scrapbook")
                 }

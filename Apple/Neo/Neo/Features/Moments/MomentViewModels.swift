@@ -67,6 +67,18 @@ final class PetMomentsViewModel {
         return .loaded
     }
 
+    func prepareDisplay(for petId: UUID?) {
+        guard loadedPetID != petId else { return }
+        moments = []
+        latestAdded = nil
+        coverURLs = [:]
+        nextCursor = nil
+        canLoadMore = false
+        didLoad = false
+        loadError = nil
+        isLoading = petId != nil
+    }
+
     func load(pet: Pet?) async {
         loadGeneration += 1
         let generation = loadGeneration

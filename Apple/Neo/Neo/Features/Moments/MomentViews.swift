@@ -96,6 +96,10 @@ struct PetMomentsView: View {
                 }
             }
         }
+        .onChange(of: library.activePet?.id) { _, id in
+            viewModel.prepareDisplay(for: id)
+            littleMoments.clear()
+        }
         .task(id: library.activePet?.id) {
             path = NavigationPath()
             if let pet = library.activePet {
@@ -120,6 +124,7 @@ struct PetMomentsView: View {
                     EditPetProfileView(ownerId: library.ownerId, pet: nil, editing: editing, library: library)
                 }
             )
+            PetCreationNotice(library: library)
             HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)

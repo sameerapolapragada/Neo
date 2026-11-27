@@ -5,9 +5,17 @@ struct EditPetProfileView: View {
     @State private var viewModel: EditPetProfileViewModel
     @State private var pickerItem: PhotosPickerItem?
     @State private var confirmingCancel = false
+    private var onCancel: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    init(ownerId: UUID, pet: Pet?, editing: ProfileEditingDependencies, library: PetLibrary) {
+    init(
+        ownerId: UUID,
+        pet: Pet?,
+        editing: ProfileEditingDependencies,
+        library: PetLibrary,
+        onCancel: (() -> Void)? = nil
+    ) {
+        self.onCancel = onCancel
         _viewModel = State(
             initialValue: EditPetProfileViewModel(
                 ownerId: ownerId,
@@ -158,7 +166,7 @@ struct EditPetProfileView: View {
             )
             InlineErrorText(message: viewModel.serverError)
         }
-        .navigationTitle("Edit Profile")
+        .navigationTitle(viewModel.isNew ? "Add Pet" : "Edit Profile")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbarBackground(NeoColor.cream, for: .navigationBar)
@@ -172,12 +180,13 @@ struct EditPetProfileView: View {
                 Button {
                     Task { await viewModel.save() }
                 } label: {
-                    Text("Save")
+                    Text(viewModel.isSaving ? "Saving…" : "Save")
                         .font(NeoFont.button)
                 }
                 .foregroundStyle(NeoColor.espresso)
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("savePetProfile")
+                .accessibilityLabel(viewModel.isSaving ? "Saving" : "Save")
                 .accessibilityHint(viewModel.isSaving ? "Saving" : "Saves the profile")
             }
         }
@@ -186,7 +195,7 @@ struct EditPetProfileView: View {
             isPresented: $confirmingCancel,
             titleVisibility: .visible
         ) {
-            Button("Discard Changes", role: .destructive) { dismiss() }
+            Button("Discard Changes", role: .destructive) { close() }
             Button("Keep Editing", role: .cancel) {}
         } message: {
             Text("Your edits to this profile will not be saved.")
@@ -197,13 +206,22 @@ struct EditPetProfileView: View {
             Task { await loadPhoto(from: item) }
         }
         .onChange(of: viewModel.didSave) { _, saved in
-            if saved { dismiss() }
+            guard saved, !viewModel.libraryShowsFirstPetWelcome else { return }
+            dismiss()
         }
     }
 
     private func requestCancel() {
         if viewModel.hasUnsavedChanges {
             confirmingCancel = true
+        } else {
+            close()
+        }
+    }
+
+    private func close() {
+        if let onCancel {
+            onCancel()
         } else {
             dismiss()
         }

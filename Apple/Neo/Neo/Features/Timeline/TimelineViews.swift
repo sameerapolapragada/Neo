@@ -57,6 +57,9 @@ struct MemoryTimelineView: View {
                 }
             }
         }
+        .onChange(of: library.activePet?.id) { _, id in
+            viewModel.prepareDisplay(for: id)
+        }
         .task(id: library.activePet?.id) {
             path = NavigationPath()
             filter = .all
@@ -78,6 +81,7 @@ struct MemoryTimelineView: View {
                 onSelect: { library.select($0) },
                 addPet: { addPetForm }
             )
+            PetCreationNotice(library: library)
             HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)

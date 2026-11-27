@@ -24,6 +24,7 @@ struct HomeView: View {
                         onSelect: { library.select($0) },
                         addPet: { createPetForm }
                     )
+                    PetCreationNotice(library: library)
                     hero
                     if !library.pets.isEmpty {
                         addPetButton

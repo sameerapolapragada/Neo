@@ -20,13 +20,11 @@ final class SignInViewModel {
             errorMessage = validation
             return
         }
+        guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
         await app.submitAuth(email: email, password: password, creatingAccount: isCreatingAccount)
         errorMessage = app.authError
-        if app.gate == .confirmEmail {
-            infoMessage = "Check your email and open the link on this iPhone. It returns to Neo."
-        }
     }
 
     func sendReset(using app: AppModel) async {

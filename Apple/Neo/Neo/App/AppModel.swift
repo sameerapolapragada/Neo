@@ -80,7 +80,6 @@ final class AppModel {
         case needsConfiguration
         case rejectedServiceRole
         case signedOut
-        case confirmEmail
         case chooseNewPassword
         case ready
     }
@@ -91,6 +90,7 @@ final class AppModel {
     private(set) var library: PetLibrary?
     var authError: String?
     var littleMomentReveal = 0
+    private var authInFlight = false
     private var pendingLittleMoment = false
     private var handledAuthURLs: Set<String> = []
     /// True only when the auth server accepted sign-out. Local cleanup does not set this.
@@ -142,18 +142,21 @@ final class AppModel {
     }
 
     func submitAuth(email: String, password: String, creatingAccount: Bool) async {
-        guard let dependencies else { return }
+        guard let dependencies, !authInFlight else { return }
+        authInFlight = true
+        defer { authInFlight = false }
         authError = nil
         do {
             if creatingAccount {
                 let result = try await dependencies.auth.signUp(email: email, password: password)
-                if result.needsEmailConfirmation {
-                    gate = .confirmEmail
-                } else if let ownerId = result.ownerId {
+                if let ownerId = result.ownerId, !result.needsEmailConfirmation {
                     UserDefaults.standard.set(false, forKey: AuthCallback.pendingRecoveryKey)
                     await enter(ownerId: ownerId)
                 } else {
-                    gate = .confirmEmail
+                    self.ownerId = nil
+                    self.library = nil
+                    authError = AuthErrorMessage.sessionMissingAfterSignUp
+                    gate = .signedOut
                 }
             } else {
                 let ownerId = try await dependencies.auth.signIn(email: email, password: password)
@@ -162,6 +165,9 @@ final class AppModel {
             }
         } catch {
             authError = AuthErrorMessage.message(for: error, creatingAccount: creatingAccount)
+            if gate != .ready {
+                gate = .signedOut
+            }
         }
     }
 
