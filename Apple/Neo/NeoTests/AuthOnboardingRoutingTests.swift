@@ -209,15 +209,14 @@ final class AuthOnboardingRoutingTests: XCTestCase {
         await model.save()
 
         XCTAssertTrue(model.didSave)
-        XCTAssertEqual(library.route, .firstPetWelcome)
+        XCTAssertEqual(library.route, .home)
+        XCTAssertEqual(library.creationToast?.title, "Neo is ready!")
+        XCTAssertEqual(library.creationToast?.detail, "Your pet profile has been created.")
         XCTAssertEqual(library.activePet?.name, "Neo")
         XCTAssertEqual(library.activePet?.ownerId, owner)
         let stored = try await pets.list(ownerId: owner)
         XCTAssertEqual(stored.count, 1)
         XCTAssertEqual(stored.first?.ownerId, owner)
-
-        library.finishFirstPetWelcome()
-        XCTAssertEqual(library.route, .home)
         XCTAssertTrue(OnboardingCompletion.isComplete(for: owner, defaults: defaults))
 
         let restarted = PetLibrary(
@@ -229,6 +228,7 @@ final class AuthOnboardingRoutingTests: XCTestCase {
         await restarted.refresh()
         XCTAssertEqual(restarted.route, .home)
         XCTAssertEqual(restarted.activePet?.name, "Neo")
+        XCTAssertNil(restarted.creationToast)
     }
 
     func testAdditionalPetSelectsTheNewProfile() async throws {
@@ -257,11 +257,30 @@ final class AuthOnboardingRoutingTests: XCTestCase {
 
         XCTAssertTrue(model.didSave)
         XCTAssertEqual(library.activePet?.name, "Luna")
-        XCTAssertEqual(library.creationNotice, "Luna is ready.")
+        XCTAssertEqual(library.creationToast?.title, "Luna is ready!")
         XCTAssertFalse(library.showingFirstPetWelcome)
         XCTAssertEqual(library.route, .home)
         XCTAssertEqual(try await pets.list(ownerId: owner).count, 2)
         XCTAssertEqual(selection.activePetId(for: owner), library.activePet?.id)
+
+        let firstToast = library.creationToast?.id
+        library.select(milo)
+        XCTAssertEqual(library.creationToast?.id, firstToast)
+        library.dismissCreationToast()
+        XCTAssertNil(library.creationToast)
+
+        let editor = EditPetProfileViewModel(
+            ownerId: owner,
+            pet: library.activePet,
+            pets: pets,
+            uploader: InMemoryMediaStore(),
+            media: emptyMedia(),
+            library: library
+        )
+        editor.personality = "Quiet"
+        await editor.save()
+        XCTAssertTrue(editor.didSave)
+        XCTAssertNil(library.creationToast)
     }
 
     func testFailedInsertKeepsTheDraftAndDoesNotAnnounceSuccess() async throws {
@@ -287,9 +306,56 @@ final class AuthOnboardingRoutingTests: XCTestCase {
         XCTAssertEqual(model.name, "Neo")
         XCTAssertEqual(model.personality, "Keeps this text")
         XCTAssertEqual(model.serverError, RepositoryError.remote.localizedDescription)
-        XCTAssertNil(library.creationNotice)
+        XCTAssertNil(library.creationToast)
         XCTAssertFalse(library.showingFirstPetWelcome)
         XCTAssertTrue(try await pets.list(ownerId: owner).isEmpty)
+    }
+
+    func testANewerCreationToastSurvivesAStaleDismissal() async throws {
+        XCTAssertEqual(PetCreationToastTiming.visibleSeconds, 3)
+        let owner = UUID()
+        let defaults = isolatedDefaults()
+        OnboardingCompletion.markComplete(for: owner, defaults: defaults)
+        let pets = InMemoryPetRepository()
+        let library = PetLibrary(
+            ownerId: owner,
+            repository: pets,
+            selection: InMemoryActivePetStore(),
+            defaults: defaults
+        )
+        let first = EditPetProfileViewModel(
+            ownerId: owner,
+            pet: nil,
+            pets: pets,
+            uploader: InMemoryMediaStore(),
+            media: emptyMedia(),
+            library: library
+        )
+        first.name = "Neo"
+        first.species = .dog
+        await first.save()
+        let firstToast = try XCTUnwrap(library.creationToast)
+
+        let second = EditPetProfileViewModel(
+            ownerId: owner,
+            pet: nil,
+            pets: pets,
+            uploader: InMemoryMediaStore(),
+            media: emptyMedia(),
+            library: library
+        )
+        second.name = "Ada"
+        second.species = .cat
+        await second.save()
+        let secondToast = try XCTUnwrap(library.creationToast)
+        XCTAssertNotEqual(firstToast.id, secondToast.id)
+        XCTAssertEqual(secondToast.title, "Ada is ready!")
+
+        library.dismissCreationToast(matching: firstToast.id)
+        XCTAssertEqual(library.creationToast?.id, secondToast.id)
+        library.dismissCreationToast(matching: secondToast.id)
+        XCTAssertNil(library.creationToast)
+        XCTAssertFalse(defaults.dictionaryRepresentation().values.contains { "\($0)".contains("is ready") })
     }
 
     func testPhotoUploadFailureDoesNotCreateAPet() async throws {
@@ -314,6 +380,7 @@ final class AuthOnboardingRoutingTests: XCTestCase {
         XCTAssertFalse(model.isSaving)
         XCTAssertEqual(model.photoJPEG, Data([0x01, 0x02]))
         XCTAssertEqual(model.serverError, RepositoryError.remote.localizedDescription)
+        XCTAssertNil(library.creationToast)
         XCTAssertTrue(try await pets.list(ownerId: owner).isEmpty)
     }
 

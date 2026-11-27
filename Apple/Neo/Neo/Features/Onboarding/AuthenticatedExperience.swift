@@ -6,6 +6,28 @@ struct AuthenticatedExperience: View {
     var dependencies: AppDependencies
 
     var body: some View {
+        ZStack {
+            destination
+        }
+        .overlay(alignment: .top) {
+            if let toast = library.creationToast {
+                PetCreationToastBanner(toast: toast) {
+                    library.dismissCreationToast(matching: toast.id)
+                }
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: library.creationToast?.id)
+        .task(id: library.creationToast?.id) {
+            guard let toast = library.creationToast else { return }
+            try? await Task.sleep(for: .seconds(PetCreationToastTiming.visibleSeconds))
+            guard !Task.isCancelled else { return }
+            library.dismissCreationToast(matching: toast.id)
+        }
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch library.route {
         case .loadingPets:
             ProgressView("Loading your pets")

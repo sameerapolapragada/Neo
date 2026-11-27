@@ -1,5 +1,22 @@
 import Foundation
 
+struct PetCreationToast: Equatable, Identifiable {
+    let id: UUID
+    var petName: String
+
+    init(id: UUID = UUID(), petName: String) {
+        self.id = id
+        self.petName = petName
+    }
+
+    var title: String { "\(petName) is ready!" }
+    var detail: String { "Your pet profile has been created." }
+}
+
+enum PetCreationToastTiming {
+    static let visibleSeconds: Double = 3
+}
+
 enum OnboardingCompletion {
     static func isComplete(for ownerId: UUID, defaults: UserDefaults = .standard) -> Bool {
         defaults.bool(forKey: key(ownerId))

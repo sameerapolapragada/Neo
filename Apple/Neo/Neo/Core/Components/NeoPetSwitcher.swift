@@ -1,25 +1,43 @@
 import SwiftUI
 
-struct PetCreationNotice: View {
-    var library: PetLibrary
+struct PetCreationToastBanner: View {
+    var toast: PetCreationToast
+    var dismiss: () -> Void
 
     var body: some View {
-        if let notice = library.creationNotice {
-            Button {
-                library.dismissCreationNotice()
-            } label: {
-                Text(notice)
-                    .font(NeoFont.callout.weight(.semibold))
+        Button(action: dismiss) {
+            HStack(alignment: .top, spacing: NeoSpacing.md) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
                     .foregroundStyle(NeoColor.espresso)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(NeoSpacing.md)
+                    .frame(width: 36, height: 36)
                     .background(NeoColor.sage)
-                    .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+                    .clipShape(Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: NeoSpacing.xs) {
+                    Text(toast.title)
+                        .font(NeoFont.body.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                        .multilineTextAlignment(.leading)
+                    Text(toast.detail)
+                        .font(NeoFont.callout)
+                        .foregroundStyle(NeoColor.warmBrown)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("petCreationNotice")
-            .accessibilityHint("Dismisses the confirmation")
+            .padding(NeoSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(NeoColor.cream)
+            .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+            .shadow(color: NeoColor.black.opacity(0.12), radius: 14, y: 6)
         }
+        .buttonStyle(.plain)
+        .padding(.horizontal, NeoSpacing.screenMargin)
+        .padding(.top, NeoSpacing.sm)
+        .accessibilityIdentifier("petCreationNotice")
+        .accessibilityLabel("\(toast.title) \(toast.detail)")
+        .accessibilityHint("Dismisses the confirmation")
     }
 }
 
@@ -199,13 +217,6 @@ struct NeoPetSwitcher<AddPet: View>: View {
             }
             .navigationTitle("Your pets")
             .navigationBarTitleDisplayMode(.inline)
-            .safeAreaInset(edge: .top) {
-                if library.creationNotice != nil {
-                    PetCreationNotice(library: library)
-                        .padding(.horizontal, NeoSpacing.screenMargin)
-                        .padding(.top, NeoSpacing.sm)
-                }
-            }
         }
     }
 

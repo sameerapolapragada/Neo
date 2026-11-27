@@ -21,8 +21,8 @@ final class PetLibrary {
     var loadError: String?
     /// Set after the first pet is created, until the welcome confirmation is dismissed.
     var showingFirstPetWelcome = false
-    /// Lightweight confirmation after an additional pet is created.
-    var creationNotice: String?
+    /// One-time creation event. It is not stored and is cleared after the toast finishes.
+    private(set) var creationToast: PetCreationToast?
     private var refreshGeneration = 0
 
     var isLoading: Bool { phase == .loading }
@@ -104,11 +104,9 @@ final class PetLibrary {
         select(pet)
         guard created else { return }
         if wasEmpty && !OnboardingCompletion.isComplete(for: ownerId, defaults: defaults) {
-            showingFirstPetWelcome = true
-            creationNotice = nil
-        } else {
-            creationNotice = "\(pet.name) is ready."
+            OnboardingCompletion.markComplete(for: ownerId, defaults: defaults)
         }
+        creationToast = PetCreationToast(petName: pet.name)
     }
 
     func finishFirstPetWelcome() {
@@ -116,8 +114,9 @@ final class PetLibrary {
         showingFirstPetWelcome = false
     }
 
-    func dismissCreationNotice() {
-        creationNotice = nil
+    func dismissCreationToast(matching id: UUID? = nil) {
+        if let id, creationToast?.id != id { return }
+        creationToast = nil
     }
 
     var route: AuthenticatedRoute {

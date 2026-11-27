@@ -168,6 +168,9 @@ struct MainTabView: View {
         .onChange(of: app.littleMomentReveal) { _, token in
             if token > 0 { section = .moments }
         }
+        .onChange(of: library.creationToast?.id) { _, id in
+            if id != nil { section = .home }
+        }
         .tint(NeoColor.espresso)
         .toolbar(.hidden, for: .tabBar)
         .toolbarBackground(.hidden, for: .tabBar)

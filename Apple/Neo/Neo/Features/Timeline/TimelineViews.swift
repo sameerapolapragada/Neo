@@ -81,7 +81,6 @@ struct MemoryTimelineView: View {
                 onSelect: { library.select($0) },
                 addPet: { addPetForm }
             )
-            PetCreationNotice(library: library)
             HStack(alignment: .top, spacing: NeoSpacing.md) {
             VStack(alignment: .leading, spacing: NeoSpacing.xs) {
                 Text(title)

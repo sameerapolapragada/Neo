@@ -138,7 +138,6 @@ struct PetProfileView: View {
                 onSelect: { viewModel.select($0) },
                 addPet: { editDestination(pet: nil) }
             )
-            PetCreationNotice(library: library)
             profileTitle(pet)
         }
     }
