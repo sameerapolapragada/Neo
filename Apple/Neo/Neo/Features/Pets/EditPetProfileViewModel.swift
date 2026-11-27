@@ -113,6 +113,40 @@ final class EditPetProfileViewModel {
         personality.trimmingCharacters(in: .whitespacesAndNewlines).count
     }
 
+    /// Live form check. Optional fields stay optional; only an entered weight or personality can fail.
+    var validationErrors: [PetField: String] {
+        PetValidation.errors(
+            name: name,
+            species: species,
+            weightText: weightText,
+            personality: personality
+        )
+    }
+
+    var approximateAgeIssue: String? {
+        guard ageStatus == .approximate else { return nil }
+        let count = approximateAge.trimmingCharacters(in: .whitespacesAndNewlines).count
+        guard count > PetProfileDetails.approximateAgeLimit else { return nil }
+        return "Keep this to \(PetProfileDetails.approximateAgeLimit) characters"
+    }
+
+    var canSubmitProfile: Bool {
+        validationErrors.isEmpty && approximateAgeIssue == nil
+    }
+
+    var requirementMessages: [String] {
+        var messages: [String] = []
+        for field in [PetField.name, .species, .weight, .personality] {
+            if let message = validationErrors[field] {
+                messages.append(message)
+            }
+        }
+        if let approximateAgeIssue {
+            messages.append(approximateAgeIssue)
+        }
+        return messages
+    }
+
     init(
         ownerId: UUID,
         pet: Pet?,
@@ -169,20 +203,9 @@ final class EditPetProfileViewModel {
     func save() async {
         guard !isSaving, !didSave else { return }
         serverError = nil
-        let errors = PetValidation.errors(
-            name: name,
-            species: species,
-            weightText: weightText,
-            personality: personality
-        )
-        fieldErrors = errors
-        approximateError = nil
-        if ageStatus == .approximate,
-           approximateAge.trimmingCharacters(in: .whitespacesAndNewlines).count > PetProfileDetails.approximateAgeLimit {
-            approximateError = "Keep this to \(PetProfileDetails.approximateAgeLimit) characters"
-            return
-        }
-        guard errors.isEmpty, let species else { return }
+        fieldErrors = validationErrors
+        approximateError = approximateAgeIssue
+        guard canSubmitProfile, let species else { return }
 
         isSaving = true
         defer { isSaving = false }

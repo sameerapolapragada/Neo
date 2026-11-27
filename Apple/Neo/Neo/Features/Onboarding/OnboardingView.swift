@@ -6,15 +6,17 @@ struct OnboardingView: View {
     @State private var page = 0
 
     var body: some View {
-        Group {
-            switch page {
-            case 0:
+        ZStack {
+            if page == 0 {
                 welcome
-            case 1:
+            } else if page == 1 {
                 features
-            default:
-                createPet
             }
+            // Stays mounted so Back can return to the previous page without dropping the draft.
+            createPet
+                .opacity(page == 2 ? 1 : 0)
+                .allowsHitTesting(page == 2)
+                .accessibilityHidden(page != 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(NeoColor.homeBackground.ignoresSafeArea())

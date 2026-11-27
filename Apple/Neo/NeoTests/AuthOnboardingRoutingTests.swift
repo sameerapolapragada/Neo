@@ -285,8 +285,9 @@ final class AuthOnboardingRoutingTests: XCTestCase {
 
     func testFailedInsertKeepsTheDraftAndDoesNotAnnounceSuccess() async throws {
         let owner = UUID()
+        let defaults = isolatedDefaults()
         let pets = RejectingPets()
-        let library = PetLibrary(ownerId: owner, repository: pets, selection: InMemoryActivePetStore(), defaults: isolatedDefaults())
+        let library = PetLibrary(ownerId: owner, repository: pets, selection: InMemoryActivePetStore(), defaults: defaults)
         let model = EditPetProfileViewModel(
             ownerId: owner,
             pet: nil,
@@ -308,6 +309,51 @@ final class AuthOnboardingRoutingTests: XCTestCase {
         XCTAssertEqual(model.serverError, RepositoryError.remote.localizedDescription)
         XCTAssertNil(library.creationToast)
         XCTAssertFalse(library.showingFirstPetWelcome)
+        XCTAssertFalse(OnboardingCompletion.isComplete(for: owner, defaults: defaults))
+        XCTAssertTrue(try await pets.list(ownerId: owner).isEmpty)
+    }
+
+    func testCreatePetProfileWaitsForNameAndSpeciesOnly() async throws {
+        let owner = UUID()
+        let defaults = isolatedDefaults()
+        let pets = InMemoryPetRepository()
+        let library = PetLibrary(
+            ownerId: owner,
+            repository: pets,
+            selection: InMemoryActivePetStore(),
+            defaults: defaults
+        )
+        await library.refresh()
+        let model = EditPetProfileViewModel(
+            ownerId: owner,
+            pet: nil,
+            pets: pets,
+            uploader: InMemoryMediaStore(),
+            media: emptyMedia(),
+            library: library
+        )
+
+        XCTAssertFalse(model.canSubmitProfile)
+        XCTAssertEqual(model.requirementMessages, ["Name is required", "Species is required"])
+        model.breed = ""
+        model.weightText = ""
+        model.favoriteToy = ""
+        XCTAssertFalse(model.requirementMessages.contains { $0.localizedCaseInsensitiveContains("breed") })
+        XCTAssertFalse(model.requirementMessages.contains { $0.localizedCaseInsensitiveContains("weight") })
+
+        model.name = "Neo"
+        model.species = .dog
+        XCTAssertTrue(model.canSubmitProfile)
+        XCTAssertTrue(model.requirementMessages.isEmpty)
+
+        model.weightText = "heavy"
+        XCTAssertFalse(model.canSubmitProfile)
+        XCTAssertEqual(model.requirementMessages, ["Enter a valid weight"])
+        await model.save()
+        XCTAssertFalse(model.didSave)
+        XCTAssertFalse(OnboardingCompletion.isComplete(for: owner, defaults: defaults))
+        XCTAssertEqual(library.route, .onboarding)
+        XCTAssertNil(library.creationToast)
         XCTAssertTrue(try await pets.list(ownerId: owner).isEmpty)
     }
 

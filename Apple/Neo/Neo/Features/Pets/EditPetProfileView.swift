@@ -31,7 +31,7 @@ struct EditPetProfileView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
-        ScreenScaffold {
+        ScreenScaffold(background: viewModel.isNew ? NeoColor.homeBackground : NeoColor.cream) {
             EditProfilePortrait(
                 imageData: viewModel.photoJPEG,
                 remoteURL: viewModel.existingPhotoURL,
@@ -43,14 +43,14 @@ struct EditPetProfileView: View {
                 systemImage: "pencil",
                 title: "Name",
                 text: $viewModel.name,
-                error: viewModel.fieldErrors[.name],
+                error: viewModel.validationErrors[.name],
                 identifier: "petName"
             )
             EditProfilePickerField(
                 systemImage: "pawprint",
                 title: "Species",
                 selection: $viewModel.species,
-                error: viewModel.fieldErrors[.species],
+                error: viewModel.validationErrors[.species],
                 identifier: "petSpecies"
             ) {
                 Text("Select").tag(Optional<Species>.none)
@@ -129,7 +129,7 @@ struct EditPetProfileView: View {
                     systemImage: "clock",
                     title: "Approximate age",
                     text: $viewModel.approximateAge,
-                    error: viewModel.approximateError,
+                    error: viewModel.approximateAgeIssue,
                     footer: "For example, about 3 years",
                     identifier: "petApproximateAge"
                 )
@@ -146,7 +146,7 @@ struct EditPetProfileView: View {
             EditProfileWeightField(
                 weightText: $viewModel.weightText,
                 unit: $viewModel.weightUnit,
-                error: viewModel.fieldErrors[.weight]
+                error: viewModel.validationErrors[.weight]
             )
             EditProfileTextField(
                 systemImage: "star",
@@ -158,7 +158,7 @@ struct EditPetProfileView: View {
                 systemImage: "text.quote",
                 title: "Personality",
                 text: $viewModel.personality,
-                error: viewModel.fieldErrors[.personality],
+                error: viewModel.validationErrors[.personality],
                 axis: .vertical,
                 footer: "\(viewModel.personalityCount)/\(PetValidation.personalityLimit)",
                 footerIsError: viewModel.personalityCount > PetValidation.personalityLimit,
@@ -166,28 +166,41 @@ struct EditPetProfileView: View {
             )
             InlineErrorText(message: viewModel.serverError)
         }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if viewModel.isNew {
+                creationHeader
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if viewModel.isNew {
+                creationAction
+            }
+        }
         .navigationTitle(viewModel.isNew ? "Add Pet" : "Edit Profile")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
+        .toolbar(viewModel.isNew ? .hidden : .visible, for: .navigationBar)
         .toolbarBackground(NeoColor.cream, for: .navigationBar)
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", action: requestCancel)
-                    .foregroundStyle(NeoColor.espresso)
-                    .accessibilityIdentifier("cancelPetProfile")
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                Button {
-                    Task { await viewModel.save() }
-                } label: {
-                    Text(viewModel.isSaving ? "Saving…" : "Save")
-                        .font(NeoFont.button)
+            if !viewModel.isNew {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: requestCancel)
+                        .foregroundStyle(NeoColor.espresso)
+                        .accessibilityIdentifier("cancelPetProfile")
                 }
-                .foregroundStyle(NeoColor.espresso)
-                .disabled(viewModel.isSaving)
-                .accessibilityIdentifier("savePetProfile")
-                .accessibilityLabel(viewModel.isSaving ? "Saving" : "Save")
-                .accessibilityHint(viewModel.isSaving ? "Saving" : "Saves the profile")
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        Task { await viewModel.save() }
+                    } label: {
+                        Text(viewModel.isSaving ? "Saving…" : "Save")
+                            .font(NeoFont.button)
+                    }
+                    .foregroundStyle(NeoColor.espresso)
+                    .disabled(viewModel.isSaving || !viewModel.canSubmitProfile)
+                    .accessibilityIdentifier("savePetProfile")
+                    .accessibilityLabel(viewModel.isSaving ? "Saving" : "Save")
+                    .accessibilityHint(viewModel.isSaving ? "Saving" : "Saves the profile")
+                }
             }
         }
         .confirmationDialog(
@@ -208,6 +221,88 @@ struct EditPetProfileView: View {
         .onChange(of: viewModel.didSave) { _, saved in
             guard saved, !viewModel.libraryShowsFirstPetWelcome else { return }
             dismiss()
+        }
+    }
+
+    private var creationHeader: some View {
+        HStack(spacing: NeoSpacing.sm) {
+            Button(action: leaveCreation) {
+                HStack(spacing: NeoSpacing.xs) {
+                    Image(systemName: "chevron.left")
+                        .font(.body.weight(.semibold))
+                    Text(onCancel == nil ? "Cancel" : "Back")
+                        .font(NeoFont.button)
+                }
+                .foregroundStyle(NeoColor.espresso)
+                .frame(minHeight: NeoSpacing.minTapTarget)
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(onCancel == nil ? "cancelPetProfile" : "backPetProfile")
+            .accessibilityLabel(onCancel == nil ? "Cancel" : "Back")
+            Spacer(minLength: NeoSpacing.sm)
+            Text("Add Pet")
+                .font(NeoFont.cardTitle)
+                .foregroundStyle(NeoColor.espresso)
+                .lineLimit(1)
+            Spacer(minLength: NeoSpacing.sm)
+            HStack(spacing: NeoSpacing.xs) {
+                Image(systemName: "chevron.left")
+                Text(onCancel == nil ? "Cancel" : "Back")
+            }
+            .font(NeoFont.button)
+            .hidden()
+            .accessibilityHidden(true)
+        }
+        .padding(.horizontal, NeoSpacing.screenMargin)
+        .background(NeoColor.homeBackground)
+    }
+
+    private var creationAction: some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+            if !viewModel.requirementMessages.isEmpty {
+                Text(viewModel.requirementMessages.joined(separator: "\n"))
+                    .font(NeoFont.caption)
+                    .foregroundStyle(NeoColor.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("petProfileRequirements")
+            }
+            Button {
+                Task { await viewModel.save() }
+            } label: {
+                HStack(spacing: NeoSpacing.sm) {
+                    if viewModel.isSaving {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(NeoColor.white)
+                    }
+                    Text(viewModel.isSaving ? "Saving" : "Create Pet Profile")
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .buttonStyle(NeoPrimaryButtonStyle())
+            .disabled(viewModel.isSaving || !viewModel.canSubmitProfile)
+            .opacity(!viewModel.canSubmitProfile && !viewModel.isSaving ? 0.45 : 1)
+            .accessibilityIdentifier("createPetProfile")
+            .accessibilityLabel(viewModel.isSaving ? "Saving" : "Create Pet Profile")
+            .accessibilityHint(
+                viewModel.canSubmitProfile
+                    ? "Saves the pet profile"
+                    : viewModel.requirementMessages.joined(separator: ". ")
+            )
+        }
+        .padding(.horizontal, NeoSpacing.screenMargin)
+        .padding(.top, NeoSpacing.sm)
+        .padding(.bottom, NeoSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NeoColor.homeBackground)
+    }
+
+    /// Onboarding keeps the draft and returns to the previous page. Other creation screens confirm before discarding.
+    private func leaveCreation() {
+        if let onCancel {
+            onCancel()
+        } else {
+            requestCancel()
         }
     }
 
