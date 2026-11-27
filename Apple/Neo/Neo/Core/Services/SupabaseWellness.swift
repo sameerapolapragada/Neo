@@ -45,6 +45,31 @@ struct PawCheckRow: Codable, Sendable {
         updatedAt = SupabaseDates.timestamp(check.updatedAt)
     }
 
+    /// Writes every answer, including an explicit null, so an update cannot drop a field that was left unchanged or cleared.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(ownerId, forKey: .ownerId)
+        try container.encode(petId, forKey: .petId)
+        try container.encode(observationDate, forKey: .observationDate)
+        try encodeOptional(appetite, forKey: .appetite, in: &container)
+        try encodeOptional(energy, forKey: .energy, in: &container)
+        try encodeOptional(mood, forKey: .mood, in: &container)
+        try container.encode(observations, forKey: .observations)
+        try encodeOptional(note, forKey: .note, in: &container)
+        try container.encode(source, forKey: .source)
+        try container.encode(createdAt, forKey: .createdAt)
+        try container.encode(updatedAt, forKey: .updatedAt)
+    }
+
+    private func encodeOptional(_ value: String?, forKey key: CodingKeys, in container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        if let value {
+            try container.encode(value, forKey: key)
+        } else {
+            try container.encodeNil(forKey: key)
+        }
+    }
+
     func check() -> PawCheck {
         PawCheck(
             id: id,

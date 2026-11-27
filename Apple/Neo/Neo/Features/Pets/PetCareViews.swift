@@ -77,6 +77,7 @@ final class PawCheckViewModel {
     private(set) var isSaving = false
     private(set) var formRevision = 0
     var errorMessage: String?
+    var isEditing = false
     private var editingId: UUID?
     private var createdAt = Date()
     private var baselineAppetite: PawAppetite?
@@ -90,6 +91,14 @@ final class PawCheckViewModel {
         self.pet = pet
         self.wellness = wellness
         self.date = now
+    }
+
+    var savedCheck: PawCheck? {
+        PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: date)
+    }
+
+    var showsSavedSummary: Bool {
+        savedCheck != nil && !isEditing
     }
 
     var canSave: Bool {
@@ -128,7 +137,13 @@ final class PawCheckViewModel {
 
     func select(date: Date) {
         self.date = date
+        isEditing = false
         apply(PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: date))
+    }
+
+    func beginEditing() {
+        guard savedCheck != nil else { return }
+        isEditing = true
     }
 
     func toggle(_ observation: PawObservation) {
@@ -140,6 +155,7 @@ final class PawCheckViewModel {
         guard pet.ownerId == self.pet.ownerId, pet.id != self.pet.id else { return }
         self.pet = pet
         editingId = nil
+        isEditing = false
         await load()
     }
 
@@ -174,6 +190,7 @@ final class PawCheckViewModel {
             createdAt = saved.createdAt
             history = try await wellness.pawChecks(petId: pet.id, ownerId: pet.ownerId)
             apply(PawCheckRules.sameDay(history, petId: pet.id, ownerId: pet.ownerId, day: date))
+            isEditing = false
             errorMessage = nil
         } catch {
             guard self.pet.id == pet.id else { return }
@@ -195,6 +212,83 @@ final class PawCheckViewModel {
         baselineObservations = observations
         baselineNote = note
         formRevision += 1
+    }
+}
+
+struct PawCheckSummaryCard: View {
+    var check: PawCheck
+    var showsEdit = false
+    var edit: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+            HStack(alignment: .center, spacing: NeoSpacing.sm) {
+                Text(check.observationDate.formatted(date: .abbreviated, time: .omitted))
+                    .font(NeoFont.body.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                Spacer(minLength: NeoSpacing.sm)
+                Text("Completed")
+                    .font(NeoFont.caption.weight(.semibold))
+                    .foregroundStyle(NeoColor.espresso)
+                    .padding(.horizontal, NeoSpacing.sm)
+                    .frame(minHeight: 28)
+                    .background(NeoColor.sage)
+                    .clipShape(Capsule())
+            }
+            ForEach(PawCheckSummary.primaryAnswers(check)) { answer in
+                HStack(spacing: NeoSpacing.sm) {
+                    Image(systemName: answer.symbol)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
+                    Text(answer.label)
+                        .font(NeoFont.body)
+                        .foregroundStyle(NeoColor.warmBrown)
+                    Spacer(minLength: NeoSpacing.sm)
+                    Text(answer.value)
+                        .font(NeoFont.body.weight(.semibold))
+                        .foregroundStyle(NeoColor.espresso)
+                        .multilineTextAlignment(.trailing)
+                }
+                .frame(minHeight: NeoSpacing.minTapTarget)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(answer.label), \(answer.value)")
+            }
+            if !check.observations.isEmpty {
+                Text(check.observations.map(\.title).joined(separator: ", "))
+                    .font(NeoFont.callout)
+                    .foregroundStyle(NeoColor.espresso)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Observations, \(check.observations.map(\.title).joined(separator: ", "))")
+            }
+            if let note = check.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                Text(note)
+                    .font(NeoFont.callout)
+                    .foregroundStyle(NeoColor.warmBrown)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("Note, \(note)")
+            }
+            if showsEdit, let edit {
+                Button(editTitle, action: edit)
+                    .buttonStyle(NeoSecondaryButtonStyle())
+                    .accessibilityIdentifier("editPawCheck")
+            }
+        }
+        .padding(NeoSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NeoColor.white)
+        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: NeoSpacing.cardRadius, style: .continuous)
+                .stroke(NeoColor.homeBorder, lineWidth: 1)
+        )
+        .shadow(color: NeoColor.black.opacity(0.06), radius: 8, y: 2)
+        .accessibilityIdentifier("pawCheckSummary")
+    }
+
+    private var editTitle: String {
+        Calendar.current.isDateInToday(check.observationDate) ? "Edit Today's Paw Check" : "Edit Paw Check"
     }
 }
 
@@ -220,7 +314,7 @@ struct PawCheckView: View {
 
     var body: some View {
         @Bindable var viewModel = viewModel
-        ScreenScaffold {
+        ScreenScaffold(background: NeoColor.homeBackground) {
             NeoPetSwitcher(
                 library: library,
                 media: editing.media,
@@ -247,84 +341,29 @@ struct PawCheckView: View {
                 .tint(NeoColor.espresso)
                 .accessibilityLabel("Check-in date")
             }
-            choiceSection("Appetite", choices: PawAppetite.allCases, selected: viewModel.appetite) { choice in
-                viewModel.appetite = viewModel.appetite == choice ? nil : choice
-            }
-            choiceSection("Energy", choices: PawEnergy.allCases, selected: viewModel.energy) { choice in
-                viewModel.energy = viewModel.energy == choice ? nil : choice
-            }
-            choiceSection("Mood & behavior", choices: PawMood.allCases, selected: viewModel.mood) { choice in
-                viewModel.mood = viewModel.mood == choice ? nil : choice
-            }
-            DisclosureGroup(isExpanded: $unusualExpanded) {
-                LazyVGrid(columns: choiceColumns, spacing: NeoSpacing.sm) {
-                    ForEach(PawObservation.allCases) { observation in
-                        observationChip(observation)
-                    }
+            if let saved = viewModel.savedCheck, viewModel.showsSavedSummary {
+                PawCheckSummaryCard(check: saved, showsEdit: true) {
+                    viewModel.beginEditing()
                 }
-                .padding(.top, NeoSpacing.sm)
-                if let guidance = PawCheckRules.guidance(for: viewModel.observations) {
-                    Text(guidance.message)
-                        .font(NeoFont.callout)
-                        .foregroundStyle(NeoColor.espresso)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(NeoSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(NeoColor.subtleBeige)
-                        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous))
-                        .accessibilityLabel(guidance == .urgent ? "Urgent veterinary guidance" : "Veterinary guidance")
-                }
-                EditProfileTextField(
-                    systemImage: "text.quote",
-                    title: "Note",
-                    text: $viewModel.note,
-                    axis: .vertical,
-                    footer: "\(min(viewModel.note.count, PawCheck.noteLimit))/\(PawCheck.noteLimit)",
-                    identifier: "pawCheckNote"
-                )
-            } label: {
-                Text("Anything unusual?")
-                    .font(NeoFont.cardTitle)
-                    .foregroundStyle(NeoColor.espresso)
-                    .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget, alignment: .leading)
-            }
-            .tint(NeoColor.espresso)
-            SavingForLabel(name: viewModel.pet.name)
-            Button(viewModel.isSaving ? "Saving" : "Save Paw Check") {
-                Task { await viewModel.save() }
-            }
-            .buttonStyle(NeoPrimaryButtonStyle())
-            .disabled(viewModel.isSaving || !viewModel.canSave)
-            .accessibilityIdentifier("savePawCheck")
-            if !viewModel.canSave {
-                Text(PawCheck.emptySaveMessage)
-                    .font(NeoFont.caption)
-                    .foregroundStyle(NeoColor.warmBrown)
+            } else {
+                questionnaire
             }
             InlineErrorText(message: viewModel.errorMessage)
-            if !viewModel.history.isEmpty {
-                DisclosureGroup("Earlier check-ins") {
-                    ForEach(viewModel.history) { check in
+            if !earlierChecks.isEmpty {
+                VStack(alignment: .leading, spacing: NeoSpacing.sm) {
+                    Text("Earlier check-ins")
+                        .font(NeoFont.cardTitle)
+                        .foregroundStyle(NeoColor.espresso)
+                    ForEach(earlierChecks) { check in
                         Button {
                             viewModel.select(date: check.observationDate)
                         } label: {
-                            HStack {
-                                Text(check.observationDate.formatted(date: .abbreviated, time: .omitted))
-                                Spacer()
-                                Text(historySummary(check))
-                                    .lineLimit(1)
-                            }
-                            .font(NeoFont.body)
-                            .foregroundStyle(NeoColor.black)
-                            .frame(minHeight: NeoSpacing.minTapTarget)
+                            PawCheckSummaryCard(check: check)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Owner-reported check-in \(check.observationDate.formatted(date: .abbreviated, time: .omitted))")
                     }
                 }
-                .font(NeoFont.cardTitle)
-                .foregroundStyle(NeoColor.espresso)
-                .tint(NeoColor.espresso)
             }
         }
         .navigationTitle("Paw Check")
@@ -383,8 +422,72 @@ struct PawCheckView: View {
         Task { await viewModel.adopt(pet) }
     }
 
-    private func historySummary(_ check: PawCheck) -> String {
-        check.mood?.title ?? check.appetite?.title ?? check.energy?.title ?? "Saved"
+    private var earlierChecks: [PawCheck] {
+        viewModel.history.filter { check in
+            !Calendar.current.isDate(check.observationDate, inSameDayAs: viewModel.date)
+        }
+    }
+
+    private var questionnaire: some View {
+        VStack(alignment: .leading, spacing: NeoSpacing.lg) {
+            choiceSection("Appetite", choices: PawAppetite.allCases, selected: viewModel.appetite) { choice in
+                viewModel.appetite = viewModel.appetite == choice ? nil : choice
+            }
+            choiceSection("Energy", choices: PawEnergy.allCases, selected: viewModel.energy) { choice in
+                viewModel.energy = viewModel.energy == choice ? nil : choice
+            }
+            choiceSection("Mood & behavior", choices: PawMood.allCases, selected: viewModel.mood) { choice in
+                viewModel.mood = viewModel.mood == choice ? nil : choice
+            }
+            DisclosureGroup(isExpanded: $unusualExpanded) {
+                LazyVGrid(columns: choiceColumns, spacing: NeoSpacing.sm) {
+                    ForEach(PawObservation.allCases) { observation in
+                        observationChip(observation)
+                    }
+                }
+                .padding(.top, NeoSpacing.sm)
+                if let guidance = PawCheckRules.guidance(for: viewModel.observations) {
+                    Text(guidance.message)
+                        .font(NeoFont.callout)
+                        .foregroundStyle(NeoColor.espresso)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(NeoSpacing.md)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(NeoColor.subtleBeige)
+                        .clipShape(RoundedRectangle(cornerRadius: NeoSpacing.controlRadius, style: .continuous))
+                        .accessibilityLabel(guidance == .urgent ? "Urgent veterinary guidance" : "Veterinary guidance")
+                }
+                EditProfileTextField(
+                    systemImage: "text.quote",
+                    title: "Note",
+                    text: Binding(
+                        get: { viewModel.note },
+                        set: { viewModel.note = $0 }
+                    ),
+                    axis: .vertical,
+                    footer: "\(min(viewModel.note.count, PawCheck.noteLimit))/\(PawCheck.noteLimit)",
+                    identifier: "pawCheckNote"
+                )
+            } label: {
+                Text("Anything unusual?")
+                    .font(NeoFont.cardTitle)
+                    .foregroundStyle(NeoColor.espresso)
+                    .frame(maxWidth: .infinity, minHeight: NeoSpacing.minTapTarget, alignment: .leading)
+            }
+            .tint(NeoColor.espresso)
+            SavingForLabel(name: viewModel.pet.name)
+            Button(viewModel.isSaving ? "Saving" : "Save Paw Check") {
+                Task { await viewModel.save() }
+            }
+            .buttonStyle(NeoPrimaryButtonStyle())
+            .disabled(viewModel.isSaving || !viewModel.canSave)
+            .accessibilityIdentifier("savePawCheck")
+            if !viewModel.canSave {
+                Text(PawCheck.emptySaveMessage)
+                    .font(NeoFont.caption)
+                    .foregroundStyle(NeoColor.warmBrown)
+            }
+        }
     }
 
     private func choiceSection<Choice: Identifiable & Equatable & PawChoice>(

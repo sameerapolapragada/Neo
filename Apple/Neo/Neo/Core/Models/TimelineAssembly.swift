@@ -187,26 +187,7 @@ enum TimelineAssembly {
     }
 
     static func pawMetadata(_ check: PawCheck) -> String? {
-        var parts: [String] = []
-        if let appetite = check.appetite {
-            parts.append("Appetite: \(appetite.title)")
-        }
-        if let energy = check.energy {
-            parts.append("Energy: \(energy.title)")
-        }
-        if let mood = check.mood {
-            parts.append("Mood: \(mood.title)")
-        }
-        if !check.observations.isEmpty {
-            parts.append(check.observations.map(\.title).joined(separator: ", "))
-        }
-        if let note = check.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
-            parts.append(note)
-        }
-        if check.source == PawCheck.sourceOwnerReported {
-            parts.append("Owner reported")
-        }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        PawCheckSummary.timelineText(check)
     }
 
     private static func momentEvent(_ moment: PetMoment) -> TimelineEvent {

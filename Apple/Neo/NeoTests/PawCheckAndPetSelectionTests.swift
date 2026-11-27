@@ -76,6 +76,84 @@ final class PawCheckAndPetSelectionTests: XCTestCase {
         XCTAssertEqual(history.first?.mood, .playful)
     }
 
+    func testSavedSummaryKeepsEveryAnswerAndTimelineUsesTheSameLabels() async throws {
+        let pet = makePet(name: "Milo")
+        let store = InMemoryWellnessStore()
+        let model = PawCheckViewModel(pet: pet, wellness: store)
+        model.appetite = .normal
+        model.energy = .unsure
+        model.mood = .quiet
+        model.toggle(.scratching)
+        model.note = "Still asking for dinner."
+        let created = Date()
+        await model.save()
+
+        let saved = try XCTUnwrap(model.savedCheck)
+        XCTAssertTrue(model.showsSavedSummary)
+        XCTAssertEqual(saved.appetite, .normal)
+        XCTAssertEqual(saved.energy, .unsure)
+        XCTAssertEqual(saved.mood, .quiet)
+        XCTAssertEqual(saved.observations, [.scratching])
+        XCTAssertEqual(saved.note, "Still asking for dinner.")
+        XCTAssertEqual(saved.createdAt.timeIntervalSince(created), 0, accuracy: 5)
+        let answers = PawCheckSummary.primaryAnswers(saved)
+        XCTAssertEqual(answers.map(\.label), ["Appetite", "Energy", "Mood & behavior"])
+        XCTAssertEqual(answers.map(\.value), ["As usual", "Not sure", "Quieter than usual"])
+        XCTAssertEqual(answers.map(\.symbol), ["fork.knife", "bolt", "face.smiling"])
+        let timeline = PawCheckSummary.timelineText(saved)
+        XCTAssertEqual(TimelineAssembly.pawMetadata(saved), timeline)
+        XCTAssertTrue(timeline?.contains("Appetite: As usual") == true)
+        XCTAssertTrue(timeline?.contains("Energy: Not sure") == true)
+        XCTAssertTrue(timeline?.contains("Mood: Quieter than usual") == true)
+        XCTAssertTrue(timeline?.contains("Scratching") == true)
+        XCTAssertTrue(timeline?.contains("Still asking for dinner.") == true)
+
+        model.beginEditing()
+        XCTAssertFalse(model.showsSavedSummary)
+        XCTAssertEqual(model.appetite, .normal)
+        XCTAssertEqual(model.energy, .unsure)
+        XCTAssertEqual(model.mood, .quiet)
+        model.appetite = .less
+        await model.save()
+        let edited = try XCTUnwrap(model.savedCheck)
+        XCTAssertEqual(edited.id, saved.id)
+        XCTAssertEqual(edited.appetite, .less)
+        XCTAssertEqual(edited.energy, .unsure)
+        XCTAssertEqual(edited.mood, .quiet)
+        XCTAssertEqual(edited.createdAt, saved.createdAt)
+        XCTAssertEqual(try await store.pawChecks(petId: pet.id, ownerId: pet.ownerId).count, 1)
+
+        model.beginEditing()
+        model.energy = .lower
+        await model.save()
+        let energyEdit = try XCTUnwrap(model.savedCheck)
+        XCTAssertEqual(energyEdit.appetite, .less)
+        XCTAssertEqual(energyEdit.energy, .lower)
+        XCTAssertEqual(energyEdit.mood, .quiet)
+
+        let unanswered = PawCheckSummary.primaryAnswers(makeCheck(pet: pet))
+        XCTAssertEqual(unanswered.map(\.value), [PawCheckSummary.unanswered, PawCheckSummary.unanswered, PawCheckSummary.unanswered])
+        XCTAssertFalse(unanswered.map(\.value).contains("As usual"))
+    }
+
+    func testPawCheckPayloadKeepsUnansweredAnswersAsNull() throws {
+        let pet = makePet(name: "Milo")
+        var check = makeCheck(pet: pet)
+        check.appetite = .less
+        check.mood = .unsure
+        let data = try JSONEncoder().encode(PawCheckRow(check))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(object["appetite"] as? String, "less")
+        XCTAssertTrue(object["energy"] is NSNull)
+        XCTAssertEqual(object["mood"] as? String, "unsure")
+        XCTAssertTrue(object["note"] is NSNull)
+        let decoded = try JSONDecoder().decode(PawCheckRow.self, from: data).check()
+        XCTAssertEqual(decoded.appetite, .less)
+        XCTAssertNil(decoded.energy)
+        XCTAssertEqual(decoded.mood, .unsure)
+        XCTAssertEqual(PawCheckSummary.primaryAnswers(decoded).map(\.value), ["Eating less", "Not answered", "Not sure"])
+    }
+
     func testPawCheckKeepsAnswersWhenSavingFails() async {
         let pet = makePet(name: "Milo")
         let model = PawCheckViewModel(pet: pet, wellness: FailingWellness())
@@ -84,6 +162,8 @@ final class PawCheckAndPetSelectionTests: XCTestCase {
         XCTAssertEqual(model.errorMessage, RepositoryError.remote.localizedDescription)
         XCTAssertEqual(model.note, "Skipped breakfast")
         XCTAssertEqual(model.pet.id, pet.id)
+        XCTAssertNil(model.savedCheck)
+        XCTAssertFalse(model.showsSavedSummary)
     }
 
     func testSelectionPersistenceDeletionAndAccountIsolation() async throws {

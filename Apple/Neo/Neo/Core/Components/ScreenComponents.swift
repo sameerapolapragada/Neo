@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct ScreenScaffold<Content: View>: View {
+    var background: Color = NeoColor.cream
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -14,7 +15,7 @@ struct ScreenScaffold<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(NeoColor.cream.ignoresSafeArea())
+        .background(background.ignoresSafeArea())
     }
 }
 

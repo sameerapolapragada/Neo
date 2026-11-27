@@ -145,6 +145,64 @@ struct PawCheck: Identifiable, Equatable, Sendable {
     }
 }
 
+struct PawCheckAnswer: Equatable, Identifiable, Sendable {
+    var id: String
+    var symbol: String
+    var label: String
+    var value: String
+}
+
+enum PawCheckSummary {
+    static let unanswered = "Not answered"
+
+    static func primaryAnswers(_ check: PawCheck) -> [PawCheckAnswer] {
+        [
+            PawCheckAnswer(
+                id: "appetite",
+                symbol: "fork.knife",
+                label: "Appetite",
+                value: check.appetite?.title ?? unanswered
+            ),
+            PawCheckAnswer(
+                id: "energy",
+                symbol: "bolt",
+                label: "Energy",
+                value: check.energy?.title ?? unanswered
+            ),
+            PawCheckAnswer(
+                id: "mood",
+                symbol: "face.smiling",
+                label: "Mood & behavior",
+                value: check.mood?.title ?? unanswered
+            )
+        ]
+    }
+
+    /// The same labels the Paw Check page uses. Unanswered fields stay off the Timeline line.
+    static func timelineText(_ check: PawCheck) -> String? {
+        var parts: [String] = []
+        if let appetite = check.appetite {
+            parts.append("Appetite: \(appetite.title)")
+        }
+        if let energy = check.energy {
+            parts.append("Energy: \(energy.title)")
+        }
+        if let mood = check.mood {
+            parts.append("Mood: \(mood.title)")
+        }
+        if !check.observations.isEmpty {
+            parts.append(check.observations.map(\.title).joined(separator: ", "))
+        }
+        if let note = check.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+            parts.append(note)
+        }
+        if check.source == PawCheck.sourceOwnerReported {
+            parts.append("Owner reported")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
 enum PawCheckGuidance: Equatable, Sendable {
     case concerning
     case urgent
