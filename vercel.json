@@ -1,0 +1,32 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/",
+      "destination": "/website/",
+      "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/privacy",
+      "destination": "/website/privacy/index.html"
+    },
+    {
+      "source": "/privacy/",
+      "destination": "/website/privacy/index.html"
+    },
+    {
+      "source": "/support",
+      "destination": "/website/support/index.html"
+    },
+    {
+      "source": "/support/",
+      "destination": "/website/support/index.html"
+    },
+    {
+      "source": "/assets/:path*",
+      "destination": "/website/assets/:path*"
+    }
+  ]
+}
