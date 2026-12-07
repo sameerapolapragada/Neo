@@ -98,6 +98,8 @@ struct SignInView: View {
             }
             .buttonStyle(NeoQuietButtonStyle())
 
+            NeoPublicLinks()
+
             if !viewModel.isCreatingAccount {
                 Button("Forgot password?") {
                     viewModel.errorMessage = nil

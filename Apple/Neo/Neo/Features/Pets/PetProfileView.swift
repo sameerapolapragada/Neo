@@ -410,6 +410,7 @@ struct PetProfileView: View {
             }
             .buttonStyle(NeoPrimaryButtonStyle())
             .accessibilityIdentifier("createPetProfile")
+            NeoPublicLinks()
         }
     }
 
@@ -423,6 +424,7 @@ struct PetProfileView: View {
             Button("Retry") { Task { await viewModel.retry() } }
                 .buttonStyle(NeoPrimaryButtonStyle())
                 .accessibilityLabel("Retry loading profile")
+            NeoPublicLinks()
         }
     }
 

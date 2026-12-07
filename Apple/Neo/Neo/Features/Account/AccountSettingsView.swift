@@ -38,6 +38,8 @@ struct AccountSettingsView: View {
                     .accessibilityIdentifier("deletingAccount")
             }
 
+            NeoPublicLinks()
+
             Button("Log Out") {
                 Task { await app.signOut() }
             }
