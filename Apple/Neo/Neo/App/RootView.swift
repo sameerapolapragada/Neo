@@ -9,8 +9,7 @@ struct RootView: View {
         Group {
             switch app.gate {
             case .launching:
-                ProgressView("Opening your scrapbook")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                NeoBrandLoading(message: "Opening your scrapbook")
             case .needsConfiguration:
                 NoticeView(
                     title: "Connect Supabase",
@@ -19,7 +18,7 @@ struct RootView: View {
             case .rejectedServiceRole:
                 NoticeView(
                     title: "This key cannot be used",
-                    message: "That value is a service-role key. It bypasses row security, so Neo will not start with it. Replace it with the anon or publishable key."
+                    message: "That value is a service-role key. It bypasses row security, so Neo Chronicles will not start with it. Replace it with the anon or publishable key."
                 )
             case .signedOut:
                 SignInView(viewModel: signIn, app: app)
@@ -33,7 +32,7 @@ struct RootView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .neoReadablePage()
         .background(NeoColor.cream.ignoresSafeArea())
         .task {
             await app.bootstrap()

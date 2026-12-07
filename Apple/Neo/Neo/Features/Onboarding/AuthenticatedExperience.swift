@@ -30,8 +30,7 @@ struct AuthenticatedExperience: View {
     private var destination: some View {
         switch library.route {
         case .loadingPets:
-            ProgressView("Loading your pets")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            NeoBrandLoading(message: "Loading your pets")
                 .background(NeoColor.homeBackground.ignoresSafeArea())
                 .accessibilityIdentifier("loadingPets")
         case .petLoadFailed:

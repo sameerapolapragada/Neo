@@ -3,7 +3,7 @@ import UserNotifications
 
 enum LittleMomentNotificationCopy {
     static let title = "A little moment worth saving 🐾"
-    static let body = "Neo has a new memory idea for you."
+    static let body = "Neo Chronicles has a new memory idea for you."
     static let route = "littleMoment"
     static let identifierPrefix = "neo.littleMoment."
 }

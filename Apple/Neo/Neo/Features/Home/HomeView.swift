@@ -47,10 +47,17 @@ struct HomeView: View {
 
     private var branding: some View {
         HStack(alignment: .center, spacing: NeoSpacing.sm) {
-            NeoLogoMark(maxWidth: 36)
-            Text("Neo")
-                .font(.system(size: 34, weight: .semibold, design: .serif))
-                .foregroundStyle(NeoColor.espresso)
+            NeoMark()
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Neo")
+                    .font(.system(size: 34, weight: .semibold, design: .serif))
+                    .foregroundStyle(NeoColor.espresso)
+                Text("Chronicles")
+                    .font(NeoFont.callout.weight(.semibold))
+                    .foregroundStyle(NeoColor.caramel)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Neo Chronicles")
             Spacer(minLength: NeoSpacing.sm)
             Button {
                 section = .moments

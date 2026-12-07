@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "Neo",
+    "name": "Neo Chronicles",
     "slug": "neo-petcompanion",
     "version": "1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "ios": {
       "bundleIdentifier": "com.neo.petcompanion",
-      "supportsTablet": false
+      "supportsTablet": true
     },
     "extra": {
       "eas": {

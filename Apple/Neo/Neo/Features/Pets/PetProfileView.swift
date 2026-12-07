@@ -396,11 +396,11 @@ struct PetProfileView: View {
 
     private var empty: some View {
         ScreenScaffold {
-            NeoLogoMark(maxWidth: 120)
+            NeoLogoMark(maxWidth: 200)
                 .frame(maxWidth: .infinity)
             EmptyStateView(
                 title: "Every great story starts with a friend.",
-                message: "Add your pet to begin their journey with Neo.",
+                message: "Add your pet to begin their journey with Neo Chronicles.",
                 systemImage: "pawprint"
             )
             NavigationLink {

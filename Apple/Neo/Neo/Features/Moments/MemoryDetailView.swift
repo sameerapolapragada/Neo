@@ -413,7 +413,7 @@ struct ShareableMomentCard: View {
             Spacer(minLength: 0)
             HStack(spacing: 8) {
                 Image(systemName: "pawprint")
-                Text("Neo")
+                Text("Neo Chronicles")
             }
             .font(.system(size: 15, weight: .semibold))
             .foregroundStyle(NeoColor.espresso)

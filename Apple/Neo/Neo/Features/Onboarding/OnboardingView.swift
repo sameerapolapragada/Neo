@@ -24,9 +24,10 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         ScreenScaffold {
-            NeoLogoMark(maxWidth: 120)
+            NeoLogoMark(maxWidth: 220)
                 .frame(maxWidth: .infinity)
-            Text("Welcome to Neo")
+            Text("Welcome to Neo Chronicles")
+                .fixedSize(horizontal: false, vertical: true)
                 .font(NeoFont.displayName)
                 .foregroundStyle(NeoColor.espresso)
                 .accessibilityIdentifier("onboardingWelcome")
@@ -110,7 +111,7 @@ struct FirstPetWelcomeView: View {
 
     var body: some View {
         ScreenScaffold {
-            NeoLogoMark(maxWidth: 96)
+            NeoLogoMark(maxWidth: 200)
                 .frame(maxWidth: .infinity)
             Text("Welcome, \(name)!")
                 .font(NeoFont.displayName)
@@ -136,7 +137,7 @@ struct ReturningPetStartView: View {
     var body: some View {
         NavigationStack {
             ScreenScaffold {
-                NeoLogoMark(maxWidth: 96)
+                NeoLogoMark(maxWidth: 200)
                     .frame(maxWidth: .infinity)
                 Text("Add your pet")
                     .font(NeoFont.displayName)

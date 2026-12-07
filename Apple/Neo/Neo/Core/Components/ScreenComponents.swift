@@ -20,14 +20,41 @@ struct ScreenScaffold<Content: View>: View {
 }
 
 struct NeoLogoMark: View {
-    var maxWidth: CGFloat = 200
+    var maxWidth: CGFloat = 240
 
     var body: some View {
-        Image("NeoLogo")
+        Image("NeoChroniclesLogo")
             .resizable()
             .scaledToFit()
             .frame(maxWidth: maxWidth)
-            .accessibilityLabel("Neo")
+            .accessibilityLabel("Neo Chronicles")
+    }
+}
+
+/// Icon-only mark for compact headers. The full lockup is too small to read here.
+struct NeoMark: View {
+    var side: CGFloat = 40
+
+    var body: some View {
+        Image("NeoMark")
+            .resizable()
+            .scaledToFit()
+            .frame(width: side, height: side)
+            .accessibilityHidden(true)
+    }
+}
+
+struct NeoBrandLoading: View {
+    var message: String
+
+    var body: some View {
+        VStack(spacing: NeoSpacing.lg) {
+            NeoLogoMark(maxWidth: 180)
+            ProgressView(message)
+                .tint(NeoColor.espresso)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
     }
 }
 

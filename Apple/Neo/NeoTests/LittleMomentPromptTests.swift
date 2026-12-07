@@ -183,7 +183,7 @@ final class LittleMomentPromptTests: XCTestCase {
         XCTAssertEqual(fake.requests[0].body, LittleMomentNotificationCopy.body)
         XCTAssertFalse(fake.requests[0].body.contains("Mochi"))
         XCTAssertFalse(fake.requests[0].title.contains("Mochi"))
-        XCTAssertEqual(fake.requests[0].body, "Neo has a new memory idea for you.")
+        XCTAssertEqual(fake.requests[0].body, "Neo Chronicles has a new memory idea for you.")
     }
 
     func testTwiceWeeklyReminderSchedulesTwoDifferentDays() async {

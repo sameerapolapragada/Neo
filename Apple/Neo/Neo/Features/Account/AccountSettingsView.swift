@@ -9,6 +9,8 @@ struct AccountSettingsView: View {
 
     var body: some View {
         ScreenScaffold {
+            NeoLogoMark(maxWidth: 160)
+                .frame(maxWidth: .infinity)
             VStack(alignment: .leading, spacing: NeoSpacing.sm) {
                 Text("Account")
                     .font(NeoFont.displayName)

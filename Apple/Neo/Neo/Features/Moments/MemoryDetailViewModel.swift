@@ -287,7 +287,7 @@ enum MomentShareRendering {
 
     static func visibleText(petName: String, title: String, dateText: String, caption: String) -> String {
         let excerpt = TimelineCaption.preview(caption)
-        return [petName, title, dateText, excerpt, "Neo"]
+        return [petName, title, dateText, excerpt, "Neo Chronicles"]
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
     }
