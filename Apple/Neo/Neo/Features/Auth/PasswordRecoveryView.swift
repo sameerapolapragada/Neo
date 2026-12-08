@@ -10,7 +10,7 @@ struct ForgotPasswordView: View {
                 Text("Reset password")
                     .font(NeoFont.sectionTitle)
                     .foregroundStyle(NeoColor.espresso)
-                Text("We'll email a link that opens Neo on this iPhone.")
+                Text("We'll email a link. Open it on this iPhone and the page will open Neo.")
                     .font(NeoFont.body)
                     .foregroundStyle(NeoColor.warmBrown)
             }

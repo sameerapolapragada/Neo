@@ -35,13 +35,40 @@ struct SupabaseAuthService: AuthServicing {
     func sendPasswordReset(email: String) async throws {
         try await client.auth.resetPasswordForEmail(
             email.trimmingCharacters(in: .whitespacesAndNewlines),
-            redirectTo: AuthCallback.url
+            redirectTo: AuthCallback.passwordResetRedirect
         )
     }
 
     func completeAuthCallback(_ url: URL) async throws -> UUID {
+        if let tokenHash = AuthCallback.tokenHash(in: url) {
+            let response = try await client.auth.verifyOTP(
+                tokenHash: tokenHash,
+                type: emailOTPType(AuthCallback.value("type", in: url))
+            )
+            guard let ownerId = response.session?.user.id else {
+                throw URLError(.userAuthenticationRequired)
+            }
+            return ownerId
+        }
         let session = try await client.auth.session(from: url)
         return session.user.id
+    }
+
+    private func emailOTPType(_ raw: String?) -> EmailOTPType {
+        switch raw {
+        case EmailOTPType.signup.rawValue:
+            .signup
+        case EmailOTPType.invite.rawValue:
+            .invite
+        case EmailOTPType.magiclink.rawValue:
+            .magiclink
+        case EmailOTPType.emailChange.rawValue:
+            .emailChange
+        case EmailOTPType.email.rawValue:
+            .email
+        default:
+            .recovery
+        }
     }
 
     func updatePassword(_ password: String) async throws -> UUID {

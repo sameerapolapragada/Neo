@@ -130,7 +130,7 @@ final class AppModel {
                 } else {
                     await enter(ownerId: ownerId)
                 }
-            } else if gate != .ready {
+            } else if gate == .launching {
                 gate = .signedOut
             }
         } catch {

@@ -16,6 +16,11 @@ final class AuthCallbackTests: XCTestCase {
         XCTAssertTrue(AuthCallback.isRecovery(query))
         XCTAssertTrue(AuthCallback.isRecovery(fragment))
         XCTAssertFalse(AuthCallback.isRecovery(signup))
+        let hash = URL(string: "com.neo.petcompanion://auth/callback?token_hash=abc123&type=recovery")!
+        XCTAssertEqual(AuthCallback.tokenHash(in: hash), "abc123")
+        XCTAssertNil(AuthCallback.tokenHash(in: signup))
+        XCTAssertEqual(AuthCallback.passwordResetRedirect.scheme, "https")
+        XCTAssertEqual(AuthCallback.passwordResetRedirect.host, "www.neochronicles.com")
     }
 
     func testPasswordChoiceRequiresAMatchAndAMinimumLength() {

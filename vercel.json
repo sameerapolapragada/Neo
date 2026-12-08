@@ -25,6 +25,14 @@
       "destination": "/website/support/index.html"
     },
     {
+      "source": "/auth/confirm",
+      "destination": "/website/auth/confirm/index.html"
+    },
+    {
+      "source": "/auth/confirm/",
+      "destination": "/website/auth/confirm/index.html"
+    },
+    {
       "source": "/assets/:path*",
       "destination": "/website/assets/:path*"
     }

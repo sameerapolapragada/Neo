@@ -39,7 +39,7 @@ final class SignInViewModel {
         defer { isWorking = false }
         if await app.sendPasswordReset(email: email) {
             didSendReset = true
-            infoMessage = "If an account exists for that email, we sent a link. Open it on this iPhone. It returns to Neo so you can choose a new password."
+            infoMessage = "If an account exists for that email, we sent a link. Open it on this iPhone. The page opens Neo so you can choose a new password."
         } else {
             errorMessage = app.authError
         }
@@ -98,8 +98,6 @@ struct SignInView: View {
             }
             .buttonStyle(NeoQuietButtonStyle())
 
-            NeoPublicLinks()
-
             if !viewModel.isCreatingAccount {
                 Button("Forgot password?") {
                     viewModel.errorMessage = nil
@@ -110,6 +108,8 @@ struct SignInView: View {
                 }
                 .buttonStyle(NeoQuietButtonStyle())
             }
+
+            NeoPublicLinks(placement: .centered)
         }
     }
 }
